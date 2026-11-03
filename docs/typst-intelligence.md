@@ -20,8 +20,8 @@ For semantic completion and symbol hover, connect the editor to the actual [Tiny
    npm run lsp -- --tinymist /absolute/path/to/tinymist
    ```
 
-3. Start the app with `npm run dev`. In the text box or Shared styles source editor, expand **Typst intelligence**. Paste the complete `ws://127.0.0.1:2087/?token=...` URL printed by the bridge, then click **Connect**.
-4. Wait for **Tinymist connected**. Type `#let local_answer = 42`, then `#local_ans` on the next line and press **Ctrl+Space**. Tinymist suggests your variable. Hover a symbol for its documentation or inferred value.
+3. Start the app with `npm run dev`. In the text box or Document styles editor, open **Editor settings** (gear icon) and find **Typst intelligence**. Paste the complete `ws://127.0.0.1:2087/?token=...` URL printed by the bridge, then click **Connect**.
+4. Wait for **Connected to Tinymist**. Type `#let local_answer = 42`, then `#local_ans` on the next line and press **Ctrl+Space**. Tinymist suggests your variable. Hover a symbol for its documentation or inferred value.
 
 The URL is remembered for the current browser tab's session and reused when switching between text boxes and Shared styles. **Disconnect** stops sending source. Restarting the bridge generates a new token; paste its new URL and reconnect. If a connection fails, the editor displays the reason and **Connect** retries it. A browser that blocks the connection may require permission to access local network services.
 

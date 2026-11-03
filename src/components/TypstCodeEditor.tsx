@@ -19,7 +19,7 @@ import { languageServerExtensions, type LanguageDocument } from '../typst/lsp-ed
 import { lspSettings } from '../typst/lsp-settings'
 import { Popover } from './Popover'
 
-export type LanguageContext = {
+type LanguageContext = {
   section?: SourceSection
   prelude?: string
   width?: number

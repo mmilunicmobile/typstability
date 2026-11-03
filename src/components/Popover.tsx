@@ -4,11 +4,10 @@ type Props = {
   label: string
   icon: ReactNode
   children: ReactNode
-  align?: 'left' | 'right'
 }
 
 // An icon button that reveals settings that are used occasionally.
-export function Popover({ label, icon, children, align = 'right' }: Props) {
+export function Popover({ label, icon, children }: Props) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -38,6 +37,6 @@ export function Popover({ label, icon, children, align = 'right' }: Props) {
       aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
       {icon}
     </button>
-    {open && <div className={`popover-panel align-${align}`} id={id} role="dialog" aria-label={label}>{children}</div>}
+    {open && <div className="popover-panel" id={id} role="dialog" aria-label={label}>{children}</div>}
   </div>
 }
