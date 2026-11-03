@@ -114,8 +114,8 @@ function App() {
   const library = useProjects(document, loadDocument)
   const busy = library.busy || readingFile
   const widestPage = Math.max(0, ...document.pages.map((page) => page.width))
-  const [zoom, setZoom] = useViewportZoom(documentScrollRef, widestPage, !library.libraryOpen && document.pages.length > 0, documentPagesRef)
-  useTrackpadZoom(documentScrollRef, zoom, setZoom, !library.libraryOpen && document.pages.length > 0)
+  const { zoom, setZoom, previewZoom, displayedZoom } = useViewportZoom(documentScrollRef, widestPage, !library.libraryOpen && document.pages.length > 0, documentPagesRef)
+  useTrackpadZoom(documentScrollRef, displayedZoom, previewZoom, !library.libraryOpen && document.pages.length > 0)
 
   const activePage = document.pages.find((page) => page.id === activePageId) ?? document.pages[0]
   const selectedElement = useMemo(() => {

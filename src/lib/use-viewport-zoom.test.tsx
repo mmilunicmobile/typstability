@@ -18,18 +18,18 @@ it('allows manual overflow, then fits on the next drag and restores the preferen
   Object.defineProperty(viewport, 'clientWidth', { get: () => width })
   const ref = { current: viewport }
   const hook = renderHook(() => useViewportZoom(ref, 612, true))
-  expect(hook.result.current[0]).toBe(0.9)
+  expect(hook.result.current.zoom).toBe(0.9)
   act(() => { width = 400; resized() })
-  expect(hook.result.current[0]).toBeCloseTo(352 / 612)
-  act(() => hook.result.current[1](1.2))
-  expect(hook.result.current[0]).toBe(1.2)
+  expect(hook.result.current.zoom).toBeCloseTo(352 / 612)
+  act(() => hook.result.current.setZoom(1.2))
+  expect(hook.result.current.zoom).toBe(1.2)
   // A content-induced observer notification must not undo a manual override.
   act(() => resized())
-  expect(hook.result.current[0]).toBe(1.2)
+  expect(hook.result.current.zoom).toBe(1.2)
   act(() => { width = 380; resized() })
-  expect(hook.result.current[0]).toBeCloseTo(332 / 612)
+  expect(hook.result.current.zoom).toBeCloseTo(332 / 612)
   act(() => { width = 1000; resized() })
-  expect(hook.result.current[0]).toBe(1.2)
+  expect(hook.result.current.zoom).toBe(1.2)
   hook.unmount()
   expect(disconnect).toHaveBeenCalled()
 })
@@ -43,9 +43,9 @@ describe('workspace lifecycle', () => {
     const ref = { current: viewport }
     const hook = renderHook(({ enabled, width }) => useViewportZoom(ref, width, enabled), { initialProps: { enabled: false, width: 612 } })
     hook.rerender({ enabled: true, width: 612 })
-    expect(hook.result.current[0]).toBe(0.9)
+    expect(hook.result.current.zoom).toBe(0.9)
     hook.rerender({ enabled: true, width: 1000 })
-    expect(hook.result.current[0]).toBeCloseTo(0.552)
+    expect(hook.result.current.zoom).toBeCloseTo(0.552)
   })
 })
 
@@ -66,20 +66,20 @@ describe('live resizing', () => {
     const viewportRef = { current: viewport }
     const contentRef = { current: content }
     const hook = renderHook(() => useViewportZoom(viewportRef, 612, true, contentRef))
-    const initial = hook.result.current[0]
+    const initial = hook.result.current.zoom
     expect(initial).toBeCloseTo(552 / 612)
     act(() => { width = 500; resized() })
     act(() => { width = 400; resized() })
-    expect(hook.result.current[0]).toBe(initial)
+    expect(hook.result.current.zoom).toBe(initial)
     expect(Number(content.style.getPropertyValue(PREVIEW_PROPERTY))).toBeCloseTo((352 / 612) / initial)
     act(() => { vi.advanceTimersByTime(FIT_SETTLE_MS) })
-    expect(hook.result.current[0]).toBeCloseTo(352 / 612)
+    expect(hook.result.current.zoom).toBeCloseTo(352 / 612)
     expect(content.style.getPropertyValue(PREVIEW_PROPERTY)).toBe('')
     // A manual zoom cancels a pending refit.
     act(() => { width = 300; resized() })
-    act(() => hook.result.current[1](1.5))
+    act(() => hook.result.current.setZoom(1.5))
     act(() => { vi.advanceTimersByTime(FIT_SETTLE_MS) })
-    expect(hook.result.current[0]).toBe(1.5)
+    expect(hook.result.current.zoom).toBe(1.5)
     expect(content.style.getPropertyValue(PREVIEW_PROPERTY)).toBe('')
     vi.useRealTimers()
   })
