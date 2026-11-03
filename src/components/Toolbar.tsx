@@ -53,9 +53,9 @@ export function Toolbar(props: Props) {
           onChange={(event) => props.onRename(event.target.value)}
           onBlur={(event) => props.onRename(event.target.value.trim() || 'Untitled document')}
           onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
-        <span className={`save-status ${props.saveStatus === 'Save failed' ? 'save-error' : ''}`} role="status">
+        <span className={`save-status ${props.saveStatus === 'Save failed' ? 'save-error' : ''}`} role="status" title={props.saveStatus === 'Saved' ? 'Saved in this browser' : undefined}>
           {props.saveStatus === 'Saved' ? <Check size={12} /> : props.saveStatus === 'Save failed' ? <AlertCircle size={12} /> : <RotateCcw className="spin" size={11} />}
-          <span className="save-status-label">{props.saveStatus === 'Saved' ? 'Saved in this browser' : props.saveStatus}</span>
+          <span className="save-status-label">{props.saveStatus}</span>
         </span>
       </div>
     </div>
@@ -66,13 +66,13 @@ export function Toolbar(props: Props) {
       </div>
       <span className="header-divider" />
       <ActionMenu label="Insert" icon={<Plus size={17} />} align="left" items={[
-        { label: 'Image', description: 'Add PNG, JPEG, WebP, or GIF images.', icon: <ImagePlus size={18} />, onSelect: props.onImage },
-        { label: 'Blank page', description: 'Insert a page after the current one.', icon: <FileText size={18} />, onSelect: props.onBlankPage },
+        { label: 'Image', icon: <ImagePlus size={16} />, onSelect: props.onImage },
+        { label: 'Blank page', icon: <FileText size={16} />, onSelect: props.onBlankPage },
       ]} />
-      <button className={`styles-button ${props.preludeOpen ? 'is-active' : ''}`} aria-pressed={props.preludeOpen} onClick={props.onPrelude} title="Set fonts, font size, padding, and shared Typst definitions for this document"><Braces size={17} /><span>Document styles</span></button>
-      <ActionMenu label="Alignment" icon={<Grid2X2 size={17} />} align="left" items={[
-        { label: props.showGrid ? 'Hide grid' : 'Show grid', description: 'Display a 12 pt alignment grid on every page.', icon: <Grid2X2 size={18} />, onSelect: props.onGrid },
-        { label: props.snapEnabled ? 'Disable snapping' : 'Enable snapping', description: 'Snap to grid, object edges, and centers. Hold Alt to move freely.', icon: <Magnet size={18} />, onSelect: props.onSnap },
+      <button className={`styles-button ${props.preludeOpen ? 'is-active' : ''}`} aria-pressed={props.preludeOpen} onClick={props.onPrelude} aria-label="Document styles" title="Document styles: fonts, sizes and shared definitions"><Braces size={17} /><span>Styles</span></button>
+      <ActionMenu label="Alignment" icon={<Grid2X2 size={17} />} align="left" compact items={[
+        { label: 'Show grid', icon: <Grid2X2 size={16} />, checked: props.showGrid, onSelect: props.onGrid },
+        { label: 'Snap to objects', description: 'Hold Alt to move freely.', icon: <Magnet size={16} />, checked: props.snapEnabled, onSelect: props.onSnap },
       ]} />
       <div className="history-controls" role="group" aria-label="Edit history">
         <button className="icon-button" title="Undo" aria-label="Undo" onClick={props.onUndo} disabled={!props.canUndo}><Undo2 size={17} /></button>
@@ -93,8 +93,8 @@ export function Toolbar(props: Props) {
       <ActionMenu label={props.exporting ? 'Exporting…' : 'Export'} primary disabled={props.exporting}
         icon={props.exporting ? <RotateCcw className="spin" size={16} /> : <Download size={16} />}
         items={[
-          { label: 'PDF document', description: 'A finished PDF to share or print.', icon: <FileText size={20} />, onSelect: props.onExport },
-          { label: 'Editable project', description: 'A .typstability backup to keep editing later.', icon: <FileDown size={20} />, onSelect: props.onExportProject },
+          { label: 'PDF', icon: <FileText size={16} />, onSelect: props.onExport },
+          { label: 'Project file', description: 'Editable .typstability backup', icon: <FileDown size={16} />, onSelect: props.onExportProject },
         ]} />
     </div>
   </header>

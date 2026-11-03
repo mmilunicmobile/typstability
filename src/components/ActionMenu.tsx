@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { Check, ChevronDown } from 'lucide-react'
 
 type Item = {
   label: string
@@ -8,6 +8,7 @@ type Item = {
   onSelect: () => void
   danger?: boolean
   disabled?: boolean
+  checked?: boolean
 }
 
 type Props = {
@@ -60,12 +61,14 @@ export function ActionMenu({ label, icon, items, primary, compact, disabled, ali
       disabled={disabled} onClick={() => setOpen(!open)} onKeyDown={(event) => {
         if (!open && ['ArrowDown', 'ArrowUp'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); setOpen(true) }
       }}>
-      {icon}{!compact && <><span>{label}</span><ChevronDown size={14} /></>}
+      {icon}{!compact && <><span>{label}</span><ChevronDown className="menu-chevron" size={14} /></>}
     </button>
     {open && <div className={`menu-panel align-${align}`} id={id} ref={menu} role="menu" aria-label={label}>
-      {items.map((item) => <button key={item.label} role="menuitem" className={`menu-item ${item.danger ? 'is-danger' : ''}`}
+      {items.map((item) => <button key={item.label} role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+        aria-checked={item.checked} className={`menu-item ${item.danger ? 'is-danger' : ''} ${item.description ? '' : 'is-plain'}`}
         disabled={item.disabled} onClick={() => { item.onSelect(); setOpen(false) }}>
         {item.icon}<span><strong>{item.label}</strong>{item.description && <small>{item.description}</small>}</span>
+        {item.checked && <Check className="menu-check" size={15} aria-hidden="true" />}
       </button>)}
     </div>}
   </div>

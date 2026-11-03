@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { AlignLeft, Keyboard, Search } from 'lucide-react'
+import { AlignLeft, Search, Settings } from 'lucide-react'
 import { basicSetup } from 'codemirror'
 import { Annotation, Compartment, EditorState, StateEffect, Transaction } from '@codemirror/state'
 import { EditorView, keymap, placeholder as editorPlaceholder } from '@codemirror/view'
@@ -17,6 +17,7 @@ import { compilerDiagnostics, lspDiagnostics, type LspDiagnostic } from '../typs
 import { TypstLspClient, validateLspUrl } from '../typst/lsp'
 import { languageServerExtensions, type LanguageDocument } from '../typst/lsp-editor'
 import { lspSettings } from '../typst/lsp-settings'
+import { Popover } from './Popover'
 
 export type LanguageContext = {
   section?: SourceSection
@@ -46,7 +47,8 @@ type Props = {
   onChange: (source: string) => void
   error?: string
   languageContext?: LanguageContext
-  footerAction?: ReactNode
+  title: ReactNode
+  actions?: ReactNode
   focusRequest?: number
 }
 
@@ -70,7 +72,7 @@ const editorLayout = EditorView.theme({
 // Use the parser/editing services without stacking the language's fixed light palette.
 const typstLanguage = typst_lezer().language
 
-export function TypstCodeEditor({ documentKey, sessions, value, label, placeholder, onChange, error, languageContext, footerAction, focusRequest }: Props) {
+export function TypstCodeEditor({ documentKey, sessions, value, label, placeholder, onChange, error, languageContext, title, actions, focusRequest }: Props) {
   const { theme, editorTheme, setEditorTheme } = useTheme()
   const selectedTheme = resolveEditorTheme(editorTheme, theme)
   const [colorScheme] = useState(() => new Compartment())
@@ -78,7 +80,7 @@ export function TypstCodeEditor({ documentKey, sessions, value, label, placehold
   const endpoint = useSyncExternalStore(lspSettings.subscribe, lspSettings.get)
   const [endpointDraft, setEndpointDraft] = useState(endpoint)
   const [connectionRevision, setConnectionRevision] = useState(0)
-  const [connectionMessage, setConnectionMessage] = useState('Compiler diagnostics are available without a language server.')
+  const [connectionMessage, setConnectionMessage] = useState('Not connected.')
   const client = useRef<TypstLspClient | null>(null)
   const connected = useRef(false)
   const serverDiagnostics = useRef<LspDiagnostic[]>([])
@@ -189,6 +191,12 @@ export function TypstCodeEditor({ documentKey, sessions, value, label, placehold
   }, [documentKey, sessions, label, placeholder, runFormat, colorScheme, languageService])
 
   useEffect(() => {
+    if (!message) return
+    const timer = window.setTimeout(() => setMessage(''), 4000)
+    return () => window.clearTimeout(timer)
+  }, [message])
+
+  useEffect(() => {
     if (focusRequest !== undefined) editor.current?.focus()
   }, [focusRequest])
 
@@ -217,7 +225,7 @@ export function TypstCodeEditor({ documentKey, sessions, value, label, placehold
     refreshDiagnostics()
     editor.current?.dispatch({ effects: languageService.reconfigure([]) })
     if (!endpoint) {
-      setConnectionMessage('Compiler diagnostics are available without a language server.')
+      setConnectionMessage('Not connected.')
       return
     }
     let cancelled = false
@@ -252,7 +260,7 @@ export function TypstCodeEditor({ documentKey, sessions, value, label, placehold
       connected.current = true
       if (activeDocument.current.wrapped.text !== initialText) connection.update(activeDocument.current.wrapped.text)
       editor.current?.dispatch({ effects: languageService.reconfigure(languageServerExtensions(() => connected.current ? client.current : null, () => activeDocument.current)) })
-      setConnectionMessage('Tinymist connected · intelligent suggestions and hover enabled.')
+      setConnectionMessage('Connected to Tinymist.')
     }).catch((reason: unknown) => {
       if (cancelled) return
       setConnectionMessage(reason instanceof Error ? reason.message : 'Could not connect to Tinymist.')
@@ -274,47 +282,48 @@ export function TypstCodeEditor({ documentKey, sessions, value, label, placehold
   return (
     <div className="typst-code-editor">
       <div className="source-toolbar">
-        <select className="source-theme" aria-label="Editor theme" title="Editor theme" value={editorTheme} onChange={(event) => setEditorTheme(event.target.value as EditorThemePreference)}>
-          {editorThemeOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
-        </select>
+        <div className="source-title">{title}</div>
         <div className="source-actions">
+          <button type="button" className="icon-button" aria-label="Format" title="Format (Shift+Alt+F)" disabled={isFormatting} onClick={() => void runFormat()}><AlignLeft size={15} /></button>
           <button type="button" className="icon-button" aria-label="Find in source" title="Find / replace (Ctrl/Cmd+F)" onClick={() => { if (editor.current) openSearchPanel(editor.current) }}><Search size={15} /></button>
-          <button type="button" className="format-button" disabled={isFormatting} onClick={() => void runFormat()} title="Format source (Shift+Alt+F)"><AlignLeft size={15} />{isFormatting ? 'Formatting…' : 'Format'}</button>
+          <Popover label="Editor settings" icon={<Settings size={15} />}>
+            <label className="popover-field">Theme
+              <select className="source-theme" aria-label="Editor theme" value={editorTheme} onChange={(event) => setEditorTheme(event.target.value as EditorThemePreference)}>
+                {editorThemeOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>
+            <section className="language-server-settings">
+              <strong>Typst intelligence</strong>
+              <p>{connectionMessage} Run <code>npm run lsp</code> with Tinymist installed, then paste the bridge URL.</p>
+              <input type="url" aria-label="Bridge URL" value={endpointDraft} onChange={(event) => setEndpointDraft(event.target.value)} placeholder="ws://127.0.0.1:2087/?token=…" spellCheck={false} />
+              <div>
+                <button type="button" onClick={() => {
+                  try {
+                    const validated = validateLspUrl(endpointDraft.trim())
+                    // A repeated Connect retries a failed connection.
+                    if (validated === endpoint) setConnectionRevision((revision) => revision + 1)
+                    else lspSettings.set(validated)
+                  } catch (reason) { setConnectionMessage(reason instanceof Error ? reason.message : 'Enter a valid bridge URL.') }
+                }}>Connect</button>
+                <button type="button" disabled={!endpoint} onClick={() => lspSettings.set('')}>Disconnect</button>
+              </div>
+            </section>
+            <section className="source-shortcuts">
+              <strong>Shortcuts</strong>
+              <dl>
+                <dt>Suggestions</dt><dd>Ctrl + Space</dd>
+                <dt>Find / replace</dt><dd>Ctrl / ⌘ + F</dd>
+                <dt>Format</dt><dd>Shift + Alt + F</dd>
+                <dt>Leave editor</dt><dd>Esc, then Tab</dd>
+              </dl>
+            </section>
+          </Popover>
+          {actions}
         </div>
       </div>
-      <div className="source-editor" ref={host} />
-      <details className="language-server-settings">
-        <summary>Typst intelligence</summary>
-        <p>{connectionMessage}</p>
-        <p>Run <code>npm run lsp</code> in a local Typstability checkout with Tinymist installed, then paste the bridge URL below. Only Typst source and shared styles are sent to this server.</p>
-        <label>Bridge URL<input type="url" value={endpointDraft} onChange={(event) => setEndpointDraft(event.target.value)} placeholder="ws://127.0.0.1:2087/?token=…" spellCheck={false} /></label>
-        <div>
-          <button type="button" onClick={() => {
-            try {
-              const validated = validateLspUrl(endpointDraft.trim())
-              // A repeated Connect retries a failed connection.
-              if (validated === endpoint) setConnectionRevision((revision) => revision + 1)
-              else lspSettings.set(validated)
-            } catch (reason) { setConnectionMessage(reason instanceof Error ? reason.message : 'Enter a valid bridge URL.') }
-          }}>Connect</button>
-          <button type="button" disabled={!endpoint} onClick={() => lspSettings.set('')}>Disconnect</button>
-        </div>
-      </details>
-      <div className="source-footer">
-        <span className="source-status" role="status">{message || 'Live preview'}</span>
-        <details className="source-shortcuts">
-          <summary aria-label="Editor keyboard shortcuts" title="Keyboard shortcuts"><Keyboard size={16} /></summary>
-          <div>
-            <strong>Keyboard shortcuts</strong>
-            <dl>
-              <dt>Suggestions</dt><dd>Ctrl + Space</dd>
-              <dt>Find / replace</dt><dd>Ctrl / ⌘ + F</dd>
-              <dt>Format</dt><dd>Shift + Alt + F</dd>
-              <dt>Leave editor</dt><dd>Esc, then Tab</dd>
-            </dl>
-          </div>
-        </details>
-        {footerAction}
+      <div className="source-body">
+        <div className="source-editor" ref={host} />
+        <span className="source-status" role="status">{isFormatting ? 'Formatting…' : message}</span>
       </div>
     </div>
   )
