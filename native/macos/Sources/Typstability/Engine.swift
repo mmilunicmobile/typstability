@@ -21,7 +21,7 @@ struct CompileRequest: Encodable, Equatable {
     let pageFill: String?
 }
 
-struct TypstDiagnostic: Decodable {
+struct TypstDiagnostic: Decodable, Equatable {
     let message: String
     let hint: String?
     let section: String?

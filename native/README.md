@@ -1,6 +1,6 @@
 # Typstability for macOS
 
-Typstability for macOS uses AppKit and SwiftUI for the canvas, editor, and project library. The app links the Rust Typst compiler, Typstyle formatter, and editable PDF engine directly. PDFKit draws original pages and compiled previews. Tinymist communicates over standard I/O.
+Typstability for macOS uses AppKit and SwiftUI for the canvas and project library. The source editor uses [CodeEditSourceEditor](https://github.com/CodeEditApp/CodeEditSourceEditor) with highlights supplied by Typst's parser. The app links the Rust Typst compiler, Typstyle formatter, and editable PDF engine directly. PDFKit draws original pages and compiled previews. Tinymist communicates over standard I/O.
 
 ## Build and open
 
@@ -11,7 +11,7 @@ Use macOS 14 or later, the Xcode Command Line Tools, and Rust 1.92 or later. The
 open native/build/Typstability.app
 ```
 
-The build creates an ad hoc signed app for local use. Drag the built app into Applications if you want to install it there. The macOS build does not need Node.js.
+The first build downloads the public Rust and Swift dependencies. The build creates an ad hoc signed app for local use. Drag the built app into Applications if you want to install it there. The macOS build does not need Node.js.
 
 To include a [Tinymist executable](https://github.com/Myriad-Dreamin/tinymist/releases) in the app, build with:
 
@@ -19,7 +19,7 @@ To include a [Tinymist executable](https://github.com/Myriad-Dreamin/tinymist/re
 ./native/build.sh --tinymist /absolute/path/to/tinymist
 ```
 
-The app can also use an installed Tinymist. In the Typst source inspector, click the lightning icon and select **Connect** or **Choose Tinymist…**. When connected, **Control–Space** requests completion. Hover a symbol for documentation. Inline compiler diagnostics and **Format Typst** (**Shift–Option–F**) work independently of Tinymist. Press **Command–F** for find and replace. The source editor’s context menu also exposes folding.
+The app can also use an installed Tinymist. In the Typst source inspector, click the lightning icon and select **Connect** or **Choose Tinymist…**. When connected, **Control–Space** requests completion. Enable **Show Typst Completions While Typing** in Settings if you want automatic suggestions. Hover a symbol for documentation. Inline compiler diagnostics and **Format Typst** (**Shift–Option–F**) work independently of Tinymist. Press **Command–F** for find and replace. Use the source editor’s gutter to fold indented blocks.
 
 ## Projects and PDF editing
 

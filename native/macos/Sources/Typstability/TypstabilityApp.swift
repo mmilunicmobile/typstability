@@ -64,6 +64,7 @@ struct TypstabilityApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var workspace = Workspace()
     @AppStorage("appAppearance") private var appearance = AppAppearance.system
+    @AppStorage("automaticTypstCompletion") private var automaticTypstCompletion = false
 
     var body: some Scene {
         Window("Typstability", id: "main") {
@@ -81,6 +82,7 @@ struct TypstabilityApp: App {
                     ForEach(AppAppearance.allCases) { Text($0.title).tag($0) }
                 }
                 EditorThemePicker()
+                Toggle("Show Typst Completions While Typing", isOn: $automaticTypstCompletion)
             }
             .padding(20)
             .frame(width: 340)

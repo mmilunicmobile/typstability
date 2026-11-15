@@ -1,5 +1,7 @@
 import AppKit
-import CoreText
+import CodeEditLanguages
+import CodeEditSourceEditor
+import CodeEditTextView
 import SwiftUI
 
 enum EditorTheme: String, CaseIterable, Identifiable {
@@ -28,19 +30,18 @@ enum EditorTheme: String, CaseIterable, Identifiable {
         }
     }
 
-    fileprivate func palette(appearance: NSAppearance) -> EditorPalette {
+    fileprivate func palette(dark: Bool) -> EditorPalette {
         switch self {
         case .githubAuto:
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            return (dark ? Self.githubDark : .githubLight).palette(appearance: appearance)
-        case .githubLight: return EditorPalette(0xFFFFFF, 0x24292F, 0xDDF4FF, 0x6E7781, 0xCF222E, 0x0550AE, 0x0A3069, 0x8250DF, false)
-        case .githubDark: return EditorPalette(0x0D1117, 0xE6EDF3, 0x264F78, 0x8B949E, 0xFF7B72, 0x79C0FF, 0xA5D6FF, 0xD2A8FF, true)
-        case .catppuccinLatte: return EditorPalette(0xEFF1F5, 0x4C4F69, 0xCCD0DA, 0x7C7F93, 0x8839EF, 0x1E66F5, 0x237910, 0xAE4700, false)
-        case .catppuccinFrappe: return EditorPalette(0x303446, 0xC6D0F5, 0x51576D, 0x949CBB, 0xCA9EE6, 0x8CAAEE, 0xA6D189, 0xEF9F76, true)
-        case .catppuccinMacchiato: return EditorPalette(0x24273A, 0xCAD3F5, 0x494D64, 0x939AB7, 0xC6A0F6, 0x8AADF4, 0xA6DA95, 0xF5A97F, true)
-        case .catppuccinMocha: return EditorPalette(0x1E1E2E, 0xCDD6F4, 0x45475A, 0x9399B2, 0xCBA6F7, 0x89B4FA, 0xA6E3A1, 0xFAB387, true)
-        case .monokaiLight: return EditorPalette(0xFAFAF7, 0x383830, 0xDCD9EF, 0x737367, 0xB61957, 0x006D80, 0x766600, 0x7440A6, false)
-        case .monokaiDark: return EditorPalette(0x272822, 0xF8F8F2, 0x49483E, 0xA8A47E, 0xF92672, 0x66D9EF, 0xE6DB74, 0xAE81FF, true)
+            return (dark ? Self.githubDark : .githubLight).palette(dark: dark)
+        case .githubLight: return EditorPalette(0xFFFFFF, 0x24292F, 0xDDF4FF, 0x6E7781, 0xCF222E, 0x0550AE, 0x0A3069, 0x8250DF)
+        case .githubDark: return EditorPalette(0x0D1117, 0xE6EDF3, 0x264F78, 0x8B949E, 0xFF7B72, 0x79C0FF, 0xA5D6FF, 0xD2A8FF)
+        case .catppuccinLatte: return EditorPalette(0xEFF1F5, 0x4C4F69, 0xCCD0DA, 0x7C7F93, 0x8839EF, 0x1E66F5, 0x237910, 0xAE4700)
+        case .catppuccinFrappe: return EditorPalette(0x303446, 0xC6D0F5, 0x51576D, 0x949CBB, 0xCA9EE6, 0x8CAAEE, 0xA6D189, 0xEF9F76)
+        case .catppuccinMacchiato: return EditorPalette(0x24273A, 0xCAD3F5, 0x494D64, 0x939AB7, 0xC6A0F6, 0x8AADF4, 0xA6DA95, 0xF5A97F)
+        case .catppuccinMocha: return EditorPalette(0x1E1E2E, 0xCDD6F4, 0x45475A, 0x9399B2, 0xCBA6F7, 0x89B4FA, 0xA6E3A1, 0xFAB387)
+        case .monokaiLight: return EditorPalette(0xFAFAF7, 0x383830, 0xDCD9EF, 0x737367, 0xB61957, 0x006D80, 0x766600, 0x7440A6)
+        case .monokaiDark: return EditorPalette(0x272822, 0xF8F8F2, 0x49483E, 0xA8A47E, 0xF92672, 0x66D9EF, 0xE6DB74, 0xAE81FF)
         }
     }
 }
@@ -54,10 +55,9 @@ private struct EditorPalette {
     let function: NSColor
     let string: NSColor
     let number: NSColor
-    let dark: Bool
 
     init(_ background: Int, _ foreground: Int, _ selection: Int, _ comment: Int,
-         _ keyword: Int, _ function: Int, _ string: Int, _ number: Int, _ dark: Bool) {
+         _ keyword: Int, _ function: Int, _ string: Int, _ number: Int) {
         func color(_ value: Int) -> NSColor {
             NSColor(srgbRed: CGFloat((value >> 16) & 255) / 255, green: CGFloat((value >> 8) & 255) / 255,
                     blue: CGFloat(value & 255) / 255, alpha: 1)
@@ -70,19 +70,19 @@ private struct EditorPalette {
         self.function = color(function)
         self.string = color(string)
         self.number = color(number)
-        self.dark = dark
     }
 
-    func color(for tag: String) -> NSColor {
-        switch tag {
-        case "typ-comment": comment
-        case "typ-key", "typ-op", "typ-marker", "typ-math-op": keyword
-        case "typ-func", "typ-label", "typ-ref", "typ-heading", "typ-link": function
-        case "typ-str", "typ-math-delim", "typ-raw": string
-        case "typ-num", "typ-pol", "typ-escape": number
-        case "typ-error": dark ? .systemPink : .systemRed
-        default: foreground
-        }
+    var codeEditTheme: CodeEditSourceEditor.EditorTheme {
+        CodeEditSourceEditor.EditorTheme(
+            text: .init(color: foreground), insertionPoint: foreground,
+            invisibles: .init(color: comment), background: background,
+            lineHighlight: foreground.withAlphaComponent(0.05), selection: selection,
+            keywords: .init(color: keyword), commands: .init(color: function),
+            types: .init(color: function), attributes: .init(color: function),
+            variables: .init(color: function), values: .init(color: number),
+            numbers: .init(color: number), strings: .init(color: string),
+            characters: .init(color: string), comments: .init(color: comment)
+        )
     }
 }
 
@@ -97,10 +97,15 @@ private struct SyntaxResponse: Decodable {
         }
     }
     let styles: [Span]
-    let folds: [Span]
 }
 
-struct SourceEditor: NSViewRepresentable {
+struct SourceEditor: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var editorState = SourceEditorState(
+        cursorPositions: [CursorPosition(range: NSRange(location: 0, length: 0))]
+    )
+    @StateObject private var bridge = Coordinator()
+    @AppStorage("automaticTypstCompletion") private var automaticTypstCompletion = false
     @Binding var text: String
     let request: CompileRequest
     var section: EditorSourceSection = .source
@@ -110,68 +115,60 @@ struct SourceEditor: NSViewRepresentable {
     var focusRequest: Int?
     var command: SourceEditorCommand?
 
-    func makeCoordinator() -> Coordinator { Coordinator(self) }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let manager = SourceLayoutManager()
-        let storage = NSTextStorage()
-        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
-        storage.addLayoutManager(manager)
-        manager.addTextContainer(container)
-        container.widthTracksTextView = true
-
-        let editor = CodeTextView(frame: .zero, textContainer: container)
-        editor.isRichText = false
-        editor.importsGraphics = false
-        editor.allowsUndo = true
-        editor.usesFindBar = true
-        editor.isIncrementalSearchingEnabled = true
-        editor.isGrammarCheckingEnabled = false
-        editor.isAutomaticSpellingCorrectionEnabled = false
-        editor.isAutomaticQuoteSubstitutionEnabled = false
-        editor.isAutomaticDashSubstitutionEnabled = false
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.isAutomaticLinkDetectionEnabled = false
-        editor.isContinuousSpellCheckingEnabled = false
-        editor.isHorizontallyResizable = false
-        editor.isVerticallyResizable = true
-        editor.autoresizingMask = [.width]
-        editor.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
-        editor.textContainerInset = NSSize(width: 8, height: 9)
-        editor.setAccessibilityLabel(section == .source ? "Typst source" : "Shared styles source")
-
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.autohidesScrollers = true
-        scroll.borderType = .noBorder
-        scroll.documentView = editor
-        scroll.verticalRulerView = SourceRuler(scrollView: scroll, editor: editor)
-        scroll.hasVerticalRuler = true
-        scroll.rulersVisible = true
-        editor.delegate = context.coordinator
-        storage.delegate = context.coordinator
-        manager.delegate = manager
-        editor.coordinator = context.coordinator
-        context.coordinator.setUp(editor)
-
-        return scroll
+    private struct Update: Equatable {
+        let request: CompileRequest
+        let diagnostics: [TypstDiagnostic]
+        let session: ObjectIdentifier?
+        let status: String?
+        let focus: Int?
+        let automaticCompletion: Bool
     }
 
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        context.coordinator.update(with: self)
+    var body: some View {
+        let palette = theme.palette(dark: colorScheme == .dark)
+        let options = SourceEditorConfiguration(
+            appearance: .init(theme: palette.codeEditTheme, font: .monospacedSystemFont(ofSize: 12, weight: .regular),
+                              wrapLines: true, tabWidth: 2),
+            behavior: .init(indentOption: .spaces(count: 2)),
+            peripherals: .init(showMinimap: false)
+        )
+        CodeEditSourceEditor.SourceEditor($text, language: .default, configuration: options, state: $editorState,
+                                          highlightProviders: [bridge.highlights], coordinators: [bridge])
+            .onChange(of: Update(request: request, diagnostics: diagnostics, session: languageServer.map(ObjectIdentifier.init),
+                                 status: languageServer?.status, focus: focusRequest,
+                                 automaticCompletion: automaticTypstCompletion), initial: true) {
+                bridge.update(with: .init(request: request, section: section, diagnostics: diagnostics,
+                                          languageServer: languageServer, focusRequest: focusRequest,
+                                          automaticTypstCompletion: automaticTypstCompletion))
+            }
+            .onChange(of: command?.id, initial: true) {
+                switch command?.action {
+                case .find: editorState.findPanelVisible = true
+                case .format: bridge.format()
+                case nil: break
+                }
+            }
     }
 
-    static func dismantleNSView(_ scroll: NSScrollView, coordinator: Coordinator) {
-        coordinator.dismantle()
+    struct Context {
+        let request: CompileRequest
+        let section: EditorSourceSection
+        let diagnostics: [TypstDiagnostic]
+        let languageServer: TinymistSession?
+        let focusRequest: Int?
+        let automaticTypstCompletion: Bool
     }
 
     @MainActor
-    final class Coordinator: NSObject, NSTextViewDelegate, @preconcurrency NSTextStorageDelegate {
-        private var parent: SourceEditor
-        private weak var editor: CodeTextView?
-        private var updating = false
-        private var syntax: SyntaxResponse?
-        private var syntaxTask: DispatchWorkItem?
+    final class Coordinator: NSObject, ObservableObject, @preconcurrency TextViewCoordinator {
+        let highlights = TypstHighlights()
+        private var parent: Context?
+        private weak var controller: TextViewController?
+        private var editor: TextView? { controller?.textView }
+        private var eventMonitor: Any?
+        private var scrollObserver: NSObjectProtocol?
+        private var overlay: DiagnosticOverlay?
+        private var markings: [EditorLSPDiagnostic] = []
         private var completionTask: DispatchWorkItem?
         private var hoverTask: DispatchWorkItem?
         private weak var server: TinymistSession?
@@ -190,39 +187,45 @@ struct SourceEditor: NSViewRepresentable {
         private var snippet: [NSRange] = []
         private var snippetIndex = 0
         private var applyingCompletion = false
-        private var commandID: UUID?
         private var focusID: Int?
         private var formatting = false
 
-        init(_ parent: SourceEditor) { self.parent = parent }
-
-        fileprivate func setUp(_ editor: CodeTextView) {
-            self.editor = editor
-            applyTheme()
-            update(with: parent)
+        func prepareCoordinator(controller: TextViewController) {
+            self.controller = controller
+            let editor = controller.textView!
+            let overlay = DiagnosticOverlay(editor: editor)
+            editor.addSubview(overlay, positioned: .above, relativeTo: nil)
+            self.overlay = overlay
+            scrollObserver = NotificationCenter.default.addObserver(
+                forName: TextViewController.scrollPositionDidUpdateNotification, object: controller, queue: .main
+            ) { [weak overlay] _ in overlay?.needsDisplay = true }
+            eventMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .mouseMoved, .leftMouseDown]) {
+                [weak self] event in
+                guard let self else { return event }
+                return self.handle(event)
+            }
+            refreshContext()
         }
 
-        func update(with parent: SourceEditor) {
-            guard let editor else { return }
-            let changedTheme = self.parent.theme != parent.theme
+        func controllerDidAppear(controller: TextViewController) { refreshContext() }
+
+        func update(with parent: Context) {
             self.parent = parent
-            if editor.string != parent.text {
-                updating = true
+            refreshContext()
+        }
+
+        private func refreshContext() {
+            guard let parent, let editor else { return }
+            editor.setAccessibilityLabel(parent.section == .source ? "Typst source" : "Shared styles source")
+            let source = parent.section == .source ? parent.request.source : parent.request.prelude
+            if source != editor.string {
                 closeCompletion()
                 closeHover()
                 snippet = []
-                editor.sourceLayout?.folded = []
-                let location = min(editor.selectedRange().location, parent.text.utf16.count)
-                let undo = editor.undoManager
-                undo?.disableUndoRegistration()
-                editor.string = parent.text
-                editor.setSelectedRange(NSRange(location: location, length: 0))
-                undo?.enableUndoRegistration()
-                updating = false
-                syntax = nil
-                scheduleSyntax()
+                let offset = min(editor.selectedRange().location, source.utf16.count)
+                controller?.setText(source)
+                controller?.setCursorPositions([CursorPosition(range: NSRange(location: offset, length: 0))])
             }
-            if changedTheme || editor.font == nil { applyTheme() }
             if server !== parent.languageServer {
                 closeCompletion()
                 closeHover()
@@ -234,142 +237,76 @@ struct SourceEditor: NSViewRepresentable {
             }
             synchronizeLanguage()
             drawDiagnostics()
-            if let focus = parent.focusRequest, focusID != focus {
+            if let focus = parent.focusRequest, focusID != focus, editor.window != nil {
                 focusID = focus
                 DispatchQueue.main.async { [weak editor] in
                     if let editor { editor.window?.makeFirstResponder(editor) }
                 }
             }
-            if let command = parent.command, commandID != command.id {
-                commandID = command.id
-                DispatchQueue.main.async { [weak self] in
-                    switch command.action {
-                    case .find: self?.editor?.showFind()
-                    case .format: self?.format()
-                    }
-                }
-            }
         }
 
-        func dismantle() {
-            syntaxTask?.cancel()
+        func destroy() {
             closeCompletion()
             closeHover()
             server?.detach(owner: owner)
             server = nil
+            if let eventMonitor { NSEvent.removeMonitor(eventMonitor) }
+            if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
+            eventMonitor = nil
+            scrollObserver = nil
         }
 
-        fileprivate func applyTheme() {
-            guard let editor else { return }
-            let palette = parent.theme.palette(appearance: editor.effectiveAppearance)
-            editor.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-            editor.textColor = palette.foreground
-            editor.insertionPointColor = palette.foreground
-            editor.backgroundColor = palette.background
-            editor.enclosingScrollView?.backgroundColor = palette.background
-            editor.enclosingScrollView?.verticalRulerView?.needsDisplay = true
-            editor.selectedTextAttributes = [.backgroundColor: palette.selection, .foregroundColor: palette.foreground]
-            applySyntax()
-        }
-
-        func textDidChange(_ notification: Notification) {
-            guard !updating, let editor else { return }
-            let text = editor.string
-            closeCompletion()
-            closeHover()
-            syntax = nil
-            languageDiagnostics = []
-            editor.enclosingScrollView?.verticalRulerView?.needsDisplay = true
-            editor.sourceLayout?.markings = []
-            editor.needsDisplay = true
-            scheduleSyntax()
-            parent.text = text
-            synchronizeLanguage()
-
-            let caret = editor.selectedRange()
-            if !applyingCompletion, server?.ready == true, caret.length == 0, caret.location > 0 {
-                let preceding = (text as NSString).substring(with: (text as NSString).rangeOfComposedCharacterSequence(at: caret.location - 1))
-                if server?.completionTriggers.contains(preceding) == true || Self.isWord(preceding) {
-                    let task = DispatchWorkItem { [weak self] in self?.requestCompletion(explicit: false) }
-                    completionTask = task
-                    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250), execute: task)
-                }
-            }
-        }
-
-        func textViewDidChangeSelection(_ notification: Notification) {
-            guard !updating, let editor else { return }
-            let range = editor.selectedRange()
-            if range.length == 0,
-               let fold = editor.sourceLayout?.folded.first(where: { $0.location < range.location && range.location < NSMaxRange($0) }) {
-                editor.sourceLayout?.unfold(fold)
-            }
-            if completionSource != nil, !applyingCompletion {
-                closeCompletion()
-            }
-        }
-
-        func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
-                         range editedRange: NSRange, changeInLength delta: Int) {
-            guard !updating, editedMask.contains(.editedCharacters), let manager = editor?.sourceLayout else { return }
-            let oldRange = NSRange(location: editedRange.location, length: editedRange.length - delta)
-            manager.folded = shifted(manager.folded, across: oldRange, delta: delta)
-            if !applyingCompletion {
-                for index in snippet.indices {
-                    let placeholder = snippet[index]
-                    if placeholder.location <= oldRange.location, NSMaxRange(oldRange) <= NSMaxRange(placeholder), index == snippetIndex {
-                        snippet[index].length += delta
-                    } else if placeholder.location >= NSMaxRange(oldRange) {
-                        snippet[index].location += delta
-                    } else if NSMaxRange(placeholder) > oldRange.location {
-                        snippet = []
-                        break
-                    }
-                }
-            }
-        }
-
-        private func shifted(_ ranges: [NSRange], across edit: NSRange, delta: Int) -> [NSRange] {
-            ranges.compactMap { range in
-                if NSMaxRange(range) <= edit.location { return range }
-                if range.location >= NSMaxRange(edit) {
-                    return NSRange(location: range.location + delta, length: range.length)
-                }
+        private func handle(_ event: NSEvent) -> NSEvent? {
+            guard let editor else { return event }
+            let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if event.type == .keyDown, flags.isEmpty, popover?.isShown == true,
+               event.window === editor.window || event.window === suggestions?.view.window,
+               handleCompletionKey(event.keyCode) {
                 return nil
             }
+            guard event.window === editor.window else { return event }
+            if event.type == .mouseMoved {
+                let point = editor.convert(event.locationInWindow, from: nil)
+                if editor.visibleRect.contains(point) { hover(at: point) } else { closeHover() }
+                return event
+            }
+            if event.type == .leftMouseDown { closeHover(); return event }
+            guard editor.window?.firstResponder === editor, !editor.hasMarkedText() else { return event }
+            if flags == .control, event.keyCode == 49 { requestCompletion(explicit: true); return nil }
+            if flags == [.option, .shift], event.charactersIgnoringModifiers?.lowercased() == "f" {
+                format()
+                return nil
+            }
+            if event.keyCode == 49, flags.isEmpty || flags == .shift,
+               navigateSnippet(backwards: flags == .shift) { return nil }
+            closeHover()
+            return event
         }
 
-        private func scheduleSyntax() {
-            syntaxTask?.cancel()
-            guard let text = editor?.string else { return }
-            let task = DispatchWorkItem { [weak self] in
-                let syntax = try? Engine.call("editorSyntax", ["source": text]) as SyntaxResponse
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.editor?.string == text else { return }
-                    self.syntax = syntax
-                    self.applySyntax()
+        func textViewDidChangeText(controller: TextViewController) {
+            guard let parent, editor != nil else { return }
+            closeCompletion()
+            closeHover()
+            languageDiagnostics = []
+            setMarkings([])
+            synchronizeLanguage()
+
+            if parent.automaticTypstCompletion, !applyingCompletion, server?.ready == true {
+                let task = DispatchWorkItem { [weak self] in
+                    guard let self, self.parent?.automaticTypstCompletion == true else { return }
+                    self.requestCompletion(explicit: false)
                 }
+                completionTask = task
+                DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(250), execute: task)
             }
-            syntaxTask = task
-            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(50), execute: task)
         }
 
-        private func applySyntax() {
-            guard let editor, let manager = editor.sourceLayout else { return }
-            editor.enclosingScrollView?.verticalRulerView?.needsDisplay = true
-            let length = (editor.string as NSString).length
-            let whole = NSRange(location: 0, length: length)
-            manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: whole)
-            guard let syntax else { return }
-            let palette = parent.theme.palette(appearance: editor.effectiveAppearance)
-            for style in syntax.styles {
-                guard let tag = style.tag, let range = style.range(in: length) else { continue }
-                manager.addTemporaryAttribute(.foregroundColor, value: palette.color(for: tag), forCharacterRange: range)
-            }
+        func textViewDidChangeSelection(controller: TextViewController, newPositions: [CursorPosition]) {
+            if completionSource != nil, !applyingCompletion { closeCompletion() }
         }
 
         private func synchronizeLanguage() {
-            guard let editor, let server else { return }
+            guard let parent, let editor, let server else { return }
             guard server.running else {
                 if languageRequest != nil {
                     server.detach(owner: owner)
@@ -396,9 +333,10 @@ struct SourceEditor: NSViewRepresentable {
         }
 
         private func drawDiagnostics() {
-            guard let editor, let manager = editor.sourceLayout else { return }
+            guard let parent, let editor else { return }
             let text = editor.string as NSString
-            let compiler: [EditorLSPDiagnostic] = parent.diagnostics.compactMap { diagnostic in
+            let currentSource = parent.section == .source ? parent.request.source : parent.request.prelude
+            let compiler: [EditorLSPDiagnostic] = (editor.string == currentSource ? parent.diagnostics : []).compactMap { diagnostic in
                 guard diagnostic.section == parent.section.rawValue, let start = diagnostic.start,
                       let end = diagnostic.end ?? diagnostic.start, start >= 0, end >= start,
                       end <= text.length else { return nil }
@@ -415,10 +353,25 @@ struct SourceEditor: NSViewRepresentable {
                 guard seen.insert(key).inserted else { return nil }
                 return EditorLSPDiagnostic(range: range, message: diagnostic.message, warning: diagnostic.warning)
             }
-            guard manager.markings != markings else { return }
-            manager.markings = markings
-            editor.needsDisplay = true
-            editor.enclosingScrollView?.verticalRulerView?.needsDisplay = true
+            setMarkings(markings)
+        }
+
+        private func setMarkings(_ markings: [EditorLSPDiagnostic]) {
+            guard self.markings != markings else { return }
+            self.markings = markings
+            overlay?.markings = markings
+        }
+
+        private func applyEdits(_ edits: [SourceEdit], selection: NSRange, undoName: String) {
+            guard let editor, let controller else { return }
+            let undo = editor.undoManager
+            undo?.beginUndoGrouping()
+            for edit in edits.sorted(by: { $0.range.location > $1.range.location }) {
+                editor.replaceCharacters(in: edit.range, with: edit.text, skipUpdateSelection: true)
+            }
+            controller.setCursorPositions([CursorPosition(range: selection)], scrollToVisible: true)
+            undo?.setActionName(undoName)
+            undo?.endUndoGrouping()
         }
 
         fileprivate func format() {
@@ -437,59 +390,21 @@ struct SourceEditor: NSViewRepresentable {
                     guard formatted != text else { return }
                     let location = min(editor.selectedRange().location, formatted.utf16.count)
                     editor.window?.makeFirstResponder(editor)
-                    editor.applyEdits([SourceEdit(range: NSRange(location: 0, length: text.utf16.count), text: formatted)],
+                    self.applyEdits([SourceEdit(range: NSRange(location: 0, length: text.utf16.count), text: formatted)],
                                       selection: NSRange(location: location, length: 0), undoName: "Format Typst")
                 }
             }
         }
 
-        fileprivate func fold() {
-            guard let editor, let manager = editor.sourceLayout else { return }
-            let selection = editor.selectedRange()
-            let caret = selection.location
-            if let existing = manager.folded.first(where: { $0.location <= caret && caret <= NSMaxRange($0) }) {
-                manager.unfold(existing)
-                return
-            }
-            let positions = syntax?.folds.compactMap { $0.range(in: editor.string.utf16.count) } ?? []
-            let containing = positions.filter { $0.location - 1 <= caret && NSMaxRange($0) >= NSMaxRange(selection) - 1 }
-            guard let fold = containing.min(by: { $0.length < $1.length }) else {
-                NSSound.beep()
-                return
-            }
-            manager.fold(fold)
-            editor.setSelectedRange(NSRange(location: fold.location, length: 0))
-        }
-
-        fileprivate func unfoldAll() { editor?.sourceLayout?.unfoldAll() }
-
-        fileprivate func foldRange(onLine line: NSRange) -> NSRange? {
-            guard let length = editor?.textStorage?.length, let syntax else { return nil }
-            return syntax.folds.lazy.compactMap { $0.range(in: length) }
-                .first { $0.location >= line.location && $0.location < NSMaxRange(line) }
-        }
-
-        fileprivate func toggleFold(_ range: NSRange) {
-            guard let editor, let manager = editor.sourceLayout else { return }
-            if manager.folded.contains(range) { manager.unfold(range) }
-            else {
-                manager.fold(range)
-                let selection = editor.selectedRange()
-                if NSIntersectionRange(range, selection).length > 0 || NSLocationInRange(selection.location, range) {
-                    editor.setSelectedRange(NSRange(location: range.location, length: 0))
-                }
-            }
-        }
-
         fileprivate func navigateSnippet(backwards: Bool) -> Bool {
-            guard let editor, !snippet.isEmpty else { return false }
+            guard controller != nil, !snippet.isEmpty else { return false }
             let index = snippetIndex + (backwards ? -1 : 1)
             guard snippet.indices.contains(index) else {
                 snippet = []
                 return false
             }
             snippetIndex = index
-            editor.setSelectedRange(snippet[index])
+            controller?.setCursorPositions([CursorPosition(range: snippet[index])], scrollToVisible: true)
             if index == snippet.count - 1, snippet[index].length == 0 { snippet = [] }
             return true
         }
@@ -498,10 +413,10 @@ struct SourceEditor: NSViewRepresentable {
             guard let editor, let server, let document = languageDocument, editor.window?.firstResponder === editor,
                   !editor.hasMarkedText() else { return }
             let selection = editor.selectedRange()
-            guard selection.length == 0 else { return }
+            let text = editor.string as NSString
+            guard selection.length == 0, selection.location <= text.length else { return }
             closeCompletion()
             closeHover()
-            let text = editor.string as NSString
             let caret = selection.location
             var start = caret
             while start > 0 {
@@ -511,6 +426,7 @@ struct SourceEditor: NSViewRepresentable {
             }
             let preceding = caret > 0 ? text.substring(with: text.rangeOfComposedCharacterSequence(at: caret - 1)) : ""
             let trigger = !explicit && server.completionTriggers.contains(preceding) ? preceding : nil
+            guard explicit || trigger != nil || (!preceding.isEmpty && Self.isWord(preceding)) else { return }
             let fallback = NSRange(location: start, length: caret - start)
             completionRequest = server.complete(owner: owner, offset: caret, trigger: trigger) { [weak self, weak editor] response in
                 guard let self, let editor, editor.string == text as String, editor.selectedRange() == selection,
@@ -534,7 +450,7 @@ struct SourceEditor: NSViewRepresentable {
         }
 
         private func showCompletions(_ completions: [Completion], at selection: NSRange) {
-            guard let editor, let anchor = editor.anchor(for: selection) else { return }
+            guard let editor, let anchor = editor.layoutManager.rectForOffset(selection.location) else { return }
             let list = SuggestionList(items: completions)
             list.pick = { [weak self] index in self?.acceptCompletion(index) }
             let popover = NSPopover()
@@ -578,7 +494,7 @@ struct SourceEditor: NSViewRepresentable {
             }
             snippetIndex = 0
             editor.window?.makeFirstResponder(editor)
-            editor.applyEdits([completion.primary] + completion.additional,
+            applyEdits([completion.primary] + completion.additional,
                               selection: snippet.first ?? NSRange(location: end, length: 0),
                               undoName: "Complete Typst")
         }
@@ -595,7 +511,7 @@ struct SourceEditor: NSViewRepresentable {
         }
 
         fileprivate func hover(at point: NSPoint) {
-            guard let editor, let manager = editor.sourceLayout, let offset = editor.character(at: point) else {
+            guard let editor, let offset = editor.layoutManager.textOffsetAtPoint(point) else {
                 closeHover()
                 return
             }
@@ -604,7 +520,7 @@ struct SourceEditor: NSViewRepresentable {
             lastHover = offset
             let task = DispatchWorkItem { [weak self, weak editor] in
                 guard let self, let editor else { return }
-                let diagnostics = manager.markings.filter { NSLocationInRange(offset, $0.range) }
+                let diagnostics = self.markings.filter { NSLocationInRange(offset, $0.range) }
                 if let first = diagnostics.first {
                     self.showHover(diagnostics.map(\.message).joined(separator: "\n\n"), range: first.range)
                     return
@@ -631,7 +547,7 @@ struct SourceEditor: NSViewRepresentable {
         }
 
         private func showHover(_ message: String, range: NSRange) {
-            guard popover?.isShown != true, let editor, let anchor = editor.anchor(for: range) else { return }
+            guard popover?.isShown != true, let editor, let anchor = editor.layoutManager.rectForOffset(range.location) else { return }
             let popover = NSPopover()
             popover.behavior = .semitransient
             popover.animates = false
@@ -825,387 +741,103 @@ private final class SuggestionList: NSViewController, NSTableViewDataSource, NST
 }
 
 @MainActor
-private final class CodeTextView: NSTextView {
-    weak var coordinator: SourceEditor.Coordinator?
-    var sourceLayout: SourceLayoutManager? { layoutManager as? SourceLayoutManager }
-    private var tracking: NSTrackingArea?
-    private var leaveOnTab = false
-    private let brackets = ["(": ")", "[": "]", "{": "}", "\"": "\""]
+/// Feeds CodeEdit's highlighter with ranges from the same Typst parser used for compilation.
+final class TypstHighlights: HighlightProviding {
+    private typealias Reply = @MainActor (Result<[HighlightRange], Error>) -> Void
+    private let worker = DispatchQueue(label: "Typstability.editor-highlighting", qos: .userInitiated)
+    private var text: String?
+    private var captures: [HighlightRange] = []
+    private var work: DispatchWorkItem?
+    private var pending: [(NSRange, Reply)] = []
 
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        coordinator?.applyTheme()
+    func setUp(textView: TextView, codeLanguage: CodeLanguage) {}
+
+    func applyEdit(textView: TextView, range: NSRange, delta: Int,
+                   completion: @escaping @MainActor (Result<IndexSet, Error>) -> Void) {
+        completion(.success(IndexSet(integersIn: 0..<textView.textStorage.length)))
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let tracking { removeTrackingArea(tracking) }
-        let area = NSTrackingArea(rect: bounds, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
-        tracking = area
-        addTrackingArea(area)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        super.mouseMoved(with: event)
-        coordinator?.hover(at: convert(event.locationInWindow, from: nil))
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        coordinator?.closeHover()
-    }
-
-    override func keyDown(with event: NSEvent) {
-        let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        if modifiers == .control, event.keyCode == 49 {
-            coordinator?.requestCompletion(explicit: true)
+    func queryHighlightsFor(textView: TextView, range: NSRange,
+                            completion: @escaping @MainActor (Result<[HighlightRange], Error>) -> Void) {
+        let source = textView.string
+        if source == text, work == nil {
+            completion(.success(captures.filter { NSIntersectionRange($0.range, range).length > 0 }))
             return
         }
-        if modifiers == [.option, .shift], event.charactersIgnoringModifiers?.lowercased() == "f" {
-            coordinator?.format()
+        if source == text {
+            pending.append((range, completion))
             return
         }
-        if modifiers == [.command, .option], event.charactersIgnoringModifiers?.lowercased() == "l" {
-            coordinator?.fold()
-            return
-        }
-        if modifiers.isEmpty, coordinator?.handleCompletionKey(event.keyCode) == true { return }
-        if modifiers.isEmpty, event.keyCode == 53 {
-            leaveOnTab = true
-            coordinator?.closeHover()
-            return
-        }
-        if event.keyCode != 49 { leaveOnTab = false }
-        coordinator?.closeHover()
-        super.keyDown(with: event)
-    }
-
-    override func insertTab(_ sender: Any?) {
-        if leaveOnTab {
-            leaveOnTab = false
-            window?.selectNextKeyView(self)
-            return
-        }
-        if coordinator?.navigateSnippet(backwards: false) == true { return }
-        super.insertText("  ", replacementRange: selectedRange())
-    }
-
-    override func insertBacktab(_ sender: Any?) {
-        if leaveOnTab {
-            leaveOnTab = false
-            window?.selectPreviousKeyView(self)
-            return
-        }
-        if coordinator?.navigateSnippet(backwards: true) == true { return }
-        super.insertBacktab(sender)
-    }
-
-    override func insertNewline(_ sender: Any?) {
-        if hasMarkedText() { super.insertNewline(sender); return }
-        let selection = selectedRange()
-        let original = string as NSString
-        let line = original.lineRange(for: NSRange(location: selection.location, length: 0))
-        let prefix = original.substring(with: NSRange(location: line.location, length: selection.location - line.location))
-        let whitespace = String(prefix.prefix { $0 == " " || $0 == "\t" })
-        let last = prefix.last.map(String.init)
-        let opening = last.flatMap { $0 == "\"" ? nil : brackets[$0] }
-        var insertion = "\n" + whitespace + (opening == nil ? "" : "  ")
-        let caret = selection.location + insertion.utf16.count
-        if let opening, NSMaxRange(selection) < original.length,
-           original.substring(with: NSRange(location: NSMaxRange(selection), length: 1)) == opening {
-            insertion += "\n" + whitespace
-        }
-        super.insertText(insertion, replacementRange: selection)
-        setSelectedRange(NSRange(location: caret, length: 0))
-    }
-
-    override func insertText(_ insertString: Any, replacementRange: NSRange) {
-        guard !hasMarkedText(), selectedRanges.count == 1, let character = insertString as? String,
-              character.count == 1, brackets[character] != nil || brackets.values.contains(character) else {
-            super.insertText(insertString, replacementRange: replacementRange)
-            return
-        }
-        let selection = replacementRange.location == NSNotFound ? selectedRange() : replacementRange
-        let original = string as NSString
-        guard NSMaxRange(selection) <= original.length else {
-            super.insertText(insertString, replacementRange: replacementRange)
-            return
-        }
-        var escape = selection.location
-        while escape > 0, original.character(at: escape - 1) == 92 { escape -= 1 }
-        if !(selection.location - escape).isMultiple(of: 2) {
-            super.insertText(insertString, replacementRange: replacementRange)
-            return
-        }
-        if selection.length == 0, brackets.values.contains(character), selection.location < original.length,
-           original.substring(with: NSRange(location: selection.location, length: 1)) == character {
-            setSelectedRange(NSRange(location: selection.location + 1, length: 0))
-        } else if let close = brackets[character] {
-            let selected = original.substring(with: selection)
-            super.insertText(character + selected + close, replacementRange: selection)
-            setSelectedRange(NSRange(location: selection.location + 1, length: selection.length))
-        } else { super.insertText(insertString, replacementRange: replacementRange) }
-    }
-
-    override func deleteBackward(_ sender: Any?) {
-        let range = selectedRange()
-        let original = string as NSString
-        if !hasMarkedText(), selectedRanges.count == 1, range.length == 0,
-           range.location > 0, range.location < original.length {
-            let left = original.substring(with: original.rangeOfComposedCharacterSequence(at: range.location - 1))
-            let right = original.substring(with: original.rangeOfComposedCharacterSequence(at: range.location))
-            if brackets[left] == right {
-                super.insertText("", replacementRange: NSRange(location: range.location - 1, length: 2))
-                return
+        work?.cancel()
+        let superseded = pending
+        text = source
+        pending = [(range, completion)]
+        let job = DispatchWorkItem { [weak self] in
+            let response: SyntaxResponse? = try? Engine.call("editorSyntax", ["source": source])
+            DispatchQueue.main.async {
+                guard let self, self.text == source else { return }
+                let length = source.utf16.count
+                self.captures = response?.styles.compactMap { span in
+                    guard let range = span.range(in: length) else { return nil }
+                    return HighlightRange(range: range, capture: Self.capture(span.tag))
+                } ?? []
+                self.work = nil
+                let pending = self.pending
+                self.pending.removeAll()
+                for (range, reply) in pending {
+                    reply(.success(self.captures.filter { NSIntersectionRange($0.range, range).length > 0 }))
+                }
             }
         }
-        super.deleteBackward(sender)
+        work = job
+        worker.async(execute: job)
+        for (_, reply) in superseded { reply(.failure(HighlightProvidingError.operationCancelled)) }
     }
 
-    override func menu(for event: NSEvent) -> NSMenu? {
-        let menu = super.menu(for: event) ?? NSMenu()
-        menu.addItem(.separator())
-        for (title, action) in [
-            ("Find and Replace…", #selector(findFromMenu)),
-            ("Format Typst", #selector(formatFromMenu)),
-            ("Fold or Unfold Block", #selector(foldFromMenu)),
-            ("Unfold All Blocks", #selector(unfoldFromMenu))
-        ] {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
-            item.target = self
-            menu.addItem(item)
+    private static func capture(_ tag: String?) -> CaptureName? {
+        switch tag {
+        case "typ-comment": .comment
+        case "typ-key", "typ-op", "typ-marker", "typ-math-op": .keyword
+        case "typ-func", "typ-label", "typ-ref", "typ-heading", "typ-link": .function
+        case "typ-str", "typ-math-delim", "typ-raw": .string
+        case "typ-num", "typ-pol", "typ-escape": .number
+        default: nil
         }
-        return menu
-    }
-
-    @objc private func findFromMenu() { showFind() }
-    @objc private func formatFromMenu() { coordinator?.format() }
-    @objc private func foldFromMenu() { coordinator?.fold() }
-    @objc private func unfoldFromMenu() { coordinator?.unfoldAll() }
-
-    func showFind() {
-        window?.makeFirstResponder(self)
-        let action = NSMenuItem()
-        action.tag = NSTextFinder.Action.showFindInterface.rawValue
-        performTextFinderAction(action)
-    }
-
-    func applyEdits(_ edits: [SourceEdit], selection: NSRange, undoName: String) {
-        guard let first = edits.map(\.range.location).min(), let last = edits.map({ NSMaxRange($0.range) }).max() else { return }
-        let range = NSRange(location: first, length: last - first)
-        let replacement = NSMutableString(string: (string as NSString).substring(with: range))
-        for edit in edits.sorted(by: { $0.range.location > $1.range.location }) {
-            replacement.replaceCharacters(in: NSRange(location: edit.range.location - first, length: edit.range.length), with: edit.text)
-        }
-        let manager = undoManager
-        manager?.beginUndoGrouping()
-        super.insertText(replacement as String, replacementRange: range)
-        setSelectedRange(selection)
-        manager?.setActionName(undoName)
-        manager?.endUndoGrouping()
-    }
-
-    func character(at point: NSPoint) -> Int? {
-        guard let manager = layoutManager, let container = textContainer else { return nil }
-        let origin = textContainerOrigin
-        let position = NSPoint(x: point.x - origin.x, y: point.y - origin.y)
-        let glyph = manager.glyphIndex(for: position, in: container)
-        guard glyph < manager.numberOfGlyphs else { return nil }
-        let rect = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
-        guard rect.insetBy(dx: -1, dy: -1).contains(position) else { return nil }
-        return manager.characterIndexForGlyph(at: glyph)
-    }
-
-    func anchor(for range: NSRange) -> NSRect? {
-        guard let window else { return nil }
-        let screen = firstRect(forCharacterRange: range, actualRange: nil)
-        var local = convert(window.convertFromScreen(screen), from: nil)
-        local.size.width = max(1, local.width)
-        return local.intersects(visibleRect) ? local : nil
     }
 }
 
-@MainActor
-private final class SourceLayoutManager: NSLayoutManager, @preconcurrency NSLayoutManagerDelegate {
-    var markings: [EditorLSPDiagnostic] = []
-    var folded: [NSRange] = []
+private final class DiagnosticOverlay: NSView {
+    private weak var editor: TextView?
+    var markings: [EditorLSPDiagnostic] = [] { didSet { needsDisplay = true } }
 
-    func fold(_ range: NSRange) {
-        folded.append(range)
-        refresh(range)
+    init(editor: TextView) {
+        self.editor = editor
+        super.init(frame: editor.bounds)
+        autoresizingMask = [.width, .height]
     }
 
-    func unfold(_ range: NSRange) {
-        folded.removeAll { $0 == range }
-        refresh(range)
-    }
+    required init?(coder: NSCoder) { nil }
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func unfoldAll() {
-        let previous = folded
-        folded = []
-        for range in previous { refresh(range) }
-    }
-
-    private func refresh(_ range: NSRange) {
-        invalidateGlyphs(forCharacterRange: range, changeInLength: 0, actualCharacterRange: nil)
-        invalidateLayout(forCharacterRange: range, actualCharacterRange: nil)
-        if let view = textContainers.first?.textView {
-            view.needsDisplay = true
-            view.enclosingScrollView?.verticalRulerView?.needsDisplay = true
-        }
-    }
-
-    func layoutManager(_ layoutManager: NSLayoutManager, shouldGenerateGlyphs glyphs: UnsafePointer<CGGlyph>,
-                       properties: UnsafePointer<NSLayoutManager.GlyphProperty>, characterIndexes: UnsafePointer<Int>,
-                       font: NSFont, forGlyphRange range: NSRange) -> Int {
-        guard !folded.isEmpty else { return 0 }
-        var replacement = Array(UnsafeBufferPointer(start: glyphs, count: range.length))
-        var markers = Array(UnsafeBufferPointer(start: properties, count: range.length))
-        var symbol: UniChar = 0x2026
-        var ellipsis: CGGlyph = 0
-        CTFontGetGlyphsForCharacters(font, &symbol, &ellipsis, 1)
-        for position in markers.indices {
-            let character = characterIndexes[position]
-            if let fold = folded.first(where: { NSLocationInRange(character, $0) }) {
-                if character == fold.location {
-                    replacement[position] = ellipsis
-                    markers[position] = []
-                } else { markers[position] = .null }
-            }
-        }
-        setGlyphs(replacement, properties: markers, characterIndexes: characterIndexes, font: font, forGlyphRange: range)
-        return range.length
-    }
-
-    func layoutManager(_ layoutManager: NSLayoutManager, shouldUse action: NSLayoutManager.ControlCharacterAction,
-                       forControlCharacterAt index: Int) -> NSLayoutManager.ControlCharacterAction {
-        folded.contains { NSLocationInRange(index, $0) } ? .zeroAdvancement : action
-    }
-
-    override func drawGlyphs(forGlyphRange shown: NSRange, at origin: NSPoint) {
-        super.drawGlyphs(forGlyphRange: shown, at: origin)
-        guard let container = textContainers.first else { return }
-        for diagnostic in markings {
-            let glyphs = glyphRange(forCharacterRange: diagnostic.range, actualCharacterRange: nil)
-            let visible = NSIntersectionRange(glyphs, shown)
-            if visible.length == 0 || folded.contains(where: {
-                NSLocationInRange(diagnostic.range.location, $0) && NSMaxRange(diagnostic.range) <= NSMaxRange($0)
-            }) { continue }
-            (diagnostic.warning ? NSColor.systemOrange : NSColor.systemRed).setStroke()
-            enumerateEnclosingRects(forGlyphRange: visible, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container) { rect, _ in
-                let x = rect.minX + origin.x
-                let y = rect.maxY + origin.y - 1
-                let width = max(4, rect.width)
+    override func draw(_ dirtyRect: NSRect) {
+        guard let editor, let layout = editor.layoutManager else { return }
+        for marking in markings where NSMaxRange(marking.range) <= editor.textStorage.length {
+            (marking.warning ? NSColor.systemOrange : NSColor.systemRed).setStroke()
+            for rect in layout.rectsFor(range: marking.range) where rect.intersects(dirtyRect) {
                 let path = NSBezierPath()
-                path.move(to: NSPoint(x: x, y: y))
-                for step in 1...max(1, Int(width / 2)) {
-                    path.line(to: NSPoint(x: x + CGFloat(step * 2), y: y + (step.isMultiple(of: 2) ? 0 : -1.5)))
-                }
+                let y = rect.maxY - 2
                 path.lineWidth = 1
+                path.move(to: NSPoint(x: rect.minX, y: y))
+                var x = rect.minX + 2
+                var delta: CGFloat = -1.3
+                while x <= rect.maxX + 1 {
+                    path.line(to: NSPoint(x: x, y: y + delta))
+                    delta = -delta
+                    x += 2
+                }
                 path.stroke()
             }
         }
-    }
-}
-
-@MainActor
-private final class SourceRuler: NSRulerView {
-    private weak var editor: CodeTextView?
-    private var numberedText: String?
-    private var starts = [0]
-    private var visibleFolds: [(NSRect, NSRange)] = []
-
-    init(scrollView: NSScrollView, editor: CodeTextView) {
-        self.editor = editor
-        super.init(scrollView: scrollView, orientation: .verticalRuler)
-        clientView = editor
-        ruleThickness = 45
-    }
-
-    required init(coder: NSCoder) { fatalError("SourceRuler is instantiated in code.") }
-
-    override var isFlipped: Bool { true }
-
-    override func drawHashMarksAndLabels(in rect: NSRect) {
-        guard let editor, let layout = editor.sourceLayout, let container = editor.textContainer else { return }
-        let source = editor.string as NSString
-        if numberedText != editor.string {
-            numberedText = editor.string
-            starts = [0]
-            var offset = 0
-            while offset < source.length {
-                let line = source.lineRange(for: NSRange(location: offset, length: 0))
-                offset = NSMaxRange(line)
-                if offset < source.length || [10, 13, 0x2028, 0x2029].contains(source.character(at: offset - 1)) {
-                    starts.append(offset)
-                }
-            }
-        }
-
-        visibleFolds = []
-        editor.backgroundColor.setFill()
-        bounds.fill()
-        editor.textColor?.withAlphaComponent(0.13).setStroke()
-        let edge = NSBezierPath()
-        edge.move(to: NSPoint(x: bounds.maxX - 0.5, y: bounds.minY))
-        edge.line(to: NSPoint(x: bounds.maxX - 0.5, y: bounds.maxY))
-        edge.stroke()
-        let origin = editor.textContainerOrigin
-        let visible = editor.visibleRect.offsetBy(dx: -origin.x, dy: -origin.y)
-        let glyphs = layout.glyphRange(forBoundingRect: visible, in: container)
-        let labels: [NSAttributedString.Key: Any] = [
-            .foregroundColor: editor.textColor?.withAlphaComponent(0.56) ?? NSColor.secondaryLabelColor,
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 10, weight: .regular)
-        ]
-
-        func drawLine(_ index: Int, top: NSPoint, height: CGFloat) {
-            let y = convert(NSPoint(x: origin.x + top.x, y: origin.y + top.y), from: editor).y
-            let string = NSAttributedString(string: String(index + 1), attributes: labels)
-            let size = string.size()
-            string.draw(at: NSPoint(x: 27 - size.width, y: y + (height - size.height) / 2))
-            guard source.length > 0, starts[index] < source.length else { return }
-            let line = NSRange(location: starts[index], length: (index + 1 < starts.count ? starts[index + 1] : source.length) - starts[index])
-            if let fold = editor.coordinator?.foldRange(onLine: line) {
-                let box = NSRect(x: 29, y: y, width: 15, height: height)
-                visibleFolds.append((box, fold))
-                let folded = layout.folded.contains(fold)
-                let name = folded ? "chevron.right" : "chevron.down"
-                let symbol = NSImage(systemSymbolName: name, accessibilityDescription: folded ? "Unfold" : "Fold")
-                symbol?.draw(in: NSRect(x: 32, y: y + (height - 8) / 2, width: 8, height: 8),
-                             from: .zero, operation: .sourceOver, fraction: 0.65, respectFlipped: true, hints: nil)
-            } else if let diagnostic = layout.markings.first(where: { NSIntersectionRange(line, $0.range).length > 0 }) {
-                let box = NSRect(x: 34, y: y + (height - 4) / 2, width: 4, height: 4)
-                (diagnostic.warning ? NSColor.systemOrange : NSColor.systemRed).setFill()
-                NSBezierPath(ovalIn: box).fill()
-            }
-        }
-
-        layout.enumerateLineFragments(forGlyphRange: glyphs) { fragment, _, _, range, _ in
-            let offset = layout.characterIndexForGlyph(at: range.location)
-            let line = self.lineNumber(at: offset)
-            if self.starts[line] == offset { drawLine(line, top: fragment.origin, height: fragment.height) }
-        }
-        if starts.last == source.length, layout.extraLineFragmentTextContainer === container {
-            let fragment = layout.extraLineFragmentRect
-            drawLine(starts.count - 1, top: fragment.origin, height: fragment.height)
-        }
-    }
-
-    override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
-        if let fold = visibleFolds.first(where: { $0.0.contains(point) })?.1 {
-            editor?.coordinator?.toggleFold(fold)
-        }
-    }
-
-    private func lineNumber(at offset: Int) -> Int {
-        var low = 0
-        var high = starts.count - 1
-        while low < high {
-            let mid = (low + high + 1) / 2
-            if starts[mid] <= offset { low = mid }
-            else { high = mid - 1 }
-        }
-        return low
     }
 }
