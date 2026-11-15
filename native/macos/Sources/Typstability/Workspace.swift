@@ -4,16 +4,11 @@ import PDFKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct Preview {
-    let request: CompileRequest
-    let pdf: PDFDocument?
-    let diagnostics: [TypstDiagnostic]
-}
-
 final class Workspace: ObservableObject {
     @Published private(set) var project: LocalProject?
     @Published private(set) var projects: [ProjectSummary] = []
     @Published private(set) var previews: [String: Preview] = [:]
+    @Published private(set) var stylesPreview: Preview?
     @Published private(set) var saveStatus = "Saved"
     @Published private(set) var busy = false
     @Published var failure: String?
@@ -44,11 +39,21 @@ final class Workspace: ObservableObject {
 
     private let library = Library()
     private let saveQueue = DispatchQueue(label: "Typstability.save", qos: .utility)
-    private let previewQueue = DispatchQueue(label: "Typstability.compile", qos: .userInitiated)
+    private lazy var previewQueue: PreviewQueue = {
+        let queue = PreviewQueue(render: Engine.render)
+        queue.onResult = { [weak self] job, preview in self?.receivePreview(preview, for: job) }
+        return queue
+    }()
     private let fileQueue = DispatchQueue(label: "Typstability.files", qos: .userInitiated)
     private var saveJob: DispatchWorkItem?
-    private var previewJob: DispatchWorkItem?
-    private var pendingPreview: DispatchWorkItem?
+    private var viewport: PreviewViewport?
+    private var thumbnailPages: Set<String> = []
+    private var requestedBoxes: [String: PreviewJob] = [:]
+    private var requestedStyles: PreviewJob?
+    private var draft: (job: PreviewJob, receive: (Preview) -> Void)?
+    private var finishedDraft: (job: PreviewJob, preview: Preview)?
+    private var cachedBytes = 0
+    private var previewRecency: [String] = []
     private var dirty = false
     private var undoHistory: [EditorDocument] = []
     private var redoHistory: [EditorDocument] = []
@@ -147,11 +152,9 @@ final class Workspace: ObservableObject {
     func closeProject() {
         guard flush() else { return }
         stopAgent()
-        previewJob?.cancel()
-        pendingPreview?.cancel()
+        resetPreviews()
         project = nil
         original = nil
-        previews = [:]
         selection = nil
         refresh()
     }
@@ -222,6 +225,7 @@ final class Workspace: ObservableObject {
         selection = element.map { Selection(pageId: pageId, elementId: $0.id) }
         if element != nil { showingStyles = false; showInspector = true }
         if focus { editorFocusVersion += 1 }
+        schedulePreviews()
     }
 
     func insertPage() {
@@ -426,59 +430,159 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func temporaryPreview(_ request: CompileRequest?, receive: @escaping (Preview?) -> Void) {
-        pendingPreview?.cancel()
-        guard let request else { return }
-        let job = DispatchWorkItem { receive(Self.compile(request)) }
-        pendingPreview = job
-        previewQueue.asyncAfter(deadline: .now() + .milliseconds(140), execute: job)
+    func updatePreviewViewport(_ viewport: PreviewViewport, projectId: String) {
+        guard project?.id == projectId, viewport != self.viewport else { return }
+        self.viewport = viewport
+        schedulePreviews()
+    }
+
+    func showThumbnail(_ pageId: String, projectId: String, shown: Bool) {
+        guard project?.id == projectId else { return }
+        let changed = shown ? thumbnailPages.insert(pageId).inserted : thumbnailPages.remove(pageId) != nil
+        if changed { schedulePreviews() }
+    }
+
+    func temporaryPreview(_ request: CompileRequest, density: Double, gesture: UUID,
+                          receive: @escaping (Preview) -> Void) {
+        guard let project else { return }
+        let job = PreviewJob(projectId: project.id, request: request, density: density, destination: .resize(gesture))
+        guard draft?.job != job else { return }
+        if finishedDraft?.job.destination != job.destination { finishedDraft = nil }
+        draft = (job, receive)
+        if let finishedDraft, finishedDraft.job == job { receive(finishedDraft.preview) }
+        schedulePreviews()
+    }
+
+    func endTemporaryPreview() {
+        guard draft != nil else { return }
+        draft = nil
+        schedulePreviews()
+    }
+
+    private func resetPreviews() {
+        previewQueue.submit([])
+        viewport = nil
+        thumbnailPages = []
+        requestedBoxes = [:]
+        requestedStyles = nil
+        draft = nil
+        finishedDraft = nil
+        cachedBytes = 0
+        previewRecency = []
+        previews = [:]
+        stylesPreview = nil
     }
 
     private func schedulePreviews() {
-        previewJob?.cancel()
         guard let project else { return }
-        let requests = project.document.pages.flatMap(\.elements)
-            .filter { $0.kind == .typst }
-            .map { $0.compileRequest(prelude: project.document.prelude) }
-            + (showingStyles ? [stylesRequest] : [])
-        let desired = Dictionary(uniqueKeysWithValues: requests.map { ($0.id, $0) })
-        if previews.keys.contains(where: { desired[$0] == nil }) {
-            previews = previews.filter { desired[$0.key] != nil }
+        let document = project.document
+        let density = viewport?.density ?? 2
+        var boxes: [String: PreviewJob] = [:]
+        var ordered: [PreviewJob] = []
+        func add(_ element: Element, density: Double) {
+            guard element.kind == .typst, boxes[element.id] == nil else { return }
+            let request = element.compileRequest(prelude: document.prelude)
+            let job = PreviewJob(projectId: project.id, request: request, density: density, destination: .box)
+            boxes[element.id] = job
+            ordered.append(job)
         }
-        let needed = requests.filter { previews[$0.id]?.request != $0 }
-        guard !needed.isEmpty else { return }
-        let job = DispatchWorkItem { [weak self] in
-            for request in needed {
-                guard DispatchQueue.main.sync(execute: { [weak self] in
-                    self?.currentRequest(request, in: project.id) == true && self?.previews[request.id]?.request != request
-                }) else { continue }
-                let preview = Self.compile(request)
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.currentRequest(request, in: project.id) else { return }
-                    self.previews[request.id] = preview
+
+        if let selected { add(selected, density: density) }
+        if let viewport {
+            for region in viewport.pages {
+                guard let page = document.pages.first(where: { $0.id == region.id }) else { continue }
+                for element in page.elements where element.kind == .typst && element.frame.intersects(region.rect) {
+                    add(element, density: density)
                 }
             }
+        } else if let activePage {
+            for element in activePage.elements { add(element, density: density) }
         }
-        previewJob = job
-        previewQueue.asyncAfter(deadline: .now() + .milliseconds(180), execute: job)
+        if showPages && !thumbnailPages.isEmpty {
+            for page in document.pages where thumbnailPages.contains(page.id) {
+                for element in page.elements { add(element, density: 0.35) }
+            }
+        }
+
+        requestedBoxes = boxes
+        requestedStyles = showingStyles
+            ? PreviewJob(projectId: project.id, request: stylesRequest, density: 0, destination: .styles) : nil
+        if let finished = finishedDraft, draft == nil,
+           let box = boxes[finished.job.request.id], finished.preview.satisfies(box) {
+            finishedDraft = nil
+            storePreview(finished.preview)
+        }
+
+        var jobs: [PreviewJob] = []
+        if let draft, finishedDraft?.job != draft.job { jobs.append(draft.job) }
+        if let requestedStyles, stylesPreview?.satisfies(requestedStyles) != true { jobs.append(requestedStyles) }
+        jobs.append(contentsOf: ordered.filter { previews[$0.request.id]?.satisfies($0) != true
+            && draft?.job.request.id != $0.request.id })
+        previewQueue.submit(jobs)
+        evictHiddenPreviews()
     }
 
-    private func currentRequest(_ request: CompileRequest, in id: String) -> Bool {
-        guard let project, project.id == id else { return false }
-        if request.id == stylesRequest.id { return showingStyles && request == stylesRequest }
-        return project.document.pages.lazy.flatMap(\.elements)
-            .first(where: { $0.id == request.id })?.compileRequest(prelude: project.document.prelude) == request
+    private func receivePreview(_ result: Preview, for job: PreviewJob) {
+        guard project?.id == job.projectId else { return }
+        switch job.destination {
+        case .styles:
+            if requestedStyles == job { stylesPreview = result }
+        case .box:
+            let id = job.request.id
+            guard let requested = requestedBoxes[id], previews[id]?.satisfies(requested) != true else { return }
+            if requested.request != job.request {
+                // When a complex box takes longer than a keystroke, keep
+                // displaying completed frames while the newest edit is queued.
+                // The inspector still uses diagnostics from the exact source.
+                let latest = requested.request
+                guard selection?.elementId == id, result.artwork != nil,
+                      latest.width == job.request.width, latest.height == job.request.height,
+                      latest.prelude == job.request.prelude, latest.topInset == job.request.topInset,
+                      latest.pageFill == job.request.pageFill else { return }
+            } else if previews[id]?.satisfies(job) == true {
+                return
+            }
+            storePreview(result)
+        case .resize(let gesture):
+            if let draft, draft.job.destination == .resize(gesture) {
+                var preview = result
+                if preview.artwork == nil { preview.artwork = finishedDraft?.preview.artwork ?? previews[job.request.id]?.artwork }
+                finishedDraft = (job, preview)
+                draft.receive(preview)
+                if draft.job != job { schedulePreviews() }
+            } else if let requested = requestedBoxes[job.request.id], result.satisfies(requested) {
+                storePreview(result)
+                schedulePreviews()
+            }
+        }
     }
 
-    private static func compile(_ request: CompileRequest) -> Preview {
-        do {
-            let result: CompileResult = try Engine.call("compile", request)
-            return Preview(request: request, pdf: result.pdf.flatMap(PDFDocument.init(data:)), diagnostics: result.diagnostics)
-        } catch {
-            let diagnostic = TypstDiagnostic(message: error.localizedDescription, hint: nil, section: nil,
-                                             start: nil, end: nil, severity: "error")
-            return Preview(request: request, pdf: nil, diagnostics: [diagnostic])
+    private func storePreview(_ value: Preview) {
+        let id = value.request.id
+        var preview = value
+        // Keep pixels on screen during incomplete Typst input. Diagnostics
+        // still describe the latest source and mark the invalid box.
+        let previous = previews[id]?.artwork
+        if preview.artwork == nil { preview.artwork = previous }
+        cachedBytes += (preview.artwork?.byteCount ?? 0) - (previous?.byteCount ?? 0)
+        previewRecency.removeAll { $0 == id }
+        previewRecency.append(id)
+        previews[id] = preview
+        evictHiddenPreviews()
+    }
+
+    private func evictHiddenPreviews() {
+        let budget = 64 * 1024 * 1024
+        guard cachedBytes > budget || previewRecency.count > 256 else { return }
+        var retained: [String] = []
+        for id in previewRecency {
+            if requestedBoxes[id] == nil && (cachedBytes > budget || previews.count > 256) {
+                cachedBytes -= previews.removeValue(forKey: id)?.artwork?.byteCount ?? 0
+            } else {
+                retained.append(id)
+            }
         }
+        previewRecency = retained
     }
 
     private func load(_ project: LocalProject) {
@@ -488,8 +592,7 @@ final class Workspace: ObservableObject {
             return
         }
         stopAgent()
-        previewJob?.cancel()
-        pendingPreview?.cancel()
+        resetPreviews()
         original = pdf
         self.project = project
         revision += 1
@@ -500,7 +603,6 @@ final class Workspace: ObservableObject {
         tool = .select
         showingStyles = false
         activePageId = project.document.pages.first?.id
-        previews = [:]
         saveStatus = "Saved"
         dirty = false
         schedulePreviews()

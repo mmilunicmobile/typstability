@@ -1,5 +1,6 @@
 mod compiler;
 mod editor_syntax;
+mod preview;
 mod project;
 
 use std::ffi::{CStr, CString, c_char};

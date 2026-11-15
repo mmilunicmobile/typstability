@@ -17,6 +17,7 @@ struct DocumentCanvas: NSViewRepresentable {
 
 final class PageScrollView: NSScrollView {
     private unowned let workspace: Workspace
+    private let projectId: String?
     private let canvas: PageCanvasView
     private var scrollObserver: NSObjectProtocol?
     private var zoomObserver: NSObjectProtocol?
@@ -24,9 +25,11 @@ final class PageScrollView: NSScrollView {
     private var lastFit = -1
     private var lastJump = -1
     private var applyingZoom = false
+    private var viewportSyncQueued = false
 
     init(workspace: Workspace) {
         self.workspace = workspace
+        projectId = workspace.project?.id
         canvas = PageCanvasView(workspace: workspace)
         super.init(frame: .zero)
         documentView = canvas
@@ -50,6 +53,11 @@ final class PageScrollView: NSScrollView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        scrollChanged()
+    }
 
     deinit {
         if let scrollObserver { NotificationCenter.default.removeObserver(scrollObserver) }
@@ -81,6 +89,7 @@ final class PageScrollView: NSScrollView {
             }
         }
         canvas.updateDrawing()
+        queueViewportSync()
     }
 
     private func fit() {
@@ -105,9 +114,17 @@ final class PageScrollView: NSScrollView {
     }
 
     private func scrollChanged() {
+        queueViewportSync()
+    }
+
+    private func queueViewportSync() {
+        guard !viewportSyncQueued else { return }
+        viewportSyncQueued = true
         // Clip-view notifications also fire inside SwiftUI's update pass.
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.window != nil else { return }
+            guard let self else { return }
+            self.viewportSyncQueued = false
+            guard self.window != nil, let projectId = self.projectId, self.workspace.project?.id == projectId else { return }
             self.canvas.layoutPages(width: self.contentView.bounds.width)
             self.applyingZoom = false
             if abs(self.workspace.zoom - self.magnification) > 0.005 {
@@ -116,6 +133,7 @@ final class PageScrollView: NSScrollView {
             if let page = self.canvas.pageNearest(self.documentVisibleRect.midY) {
                 self.workspace.setActivePage(page)
             }
+            self.workspace.updatePreviewViewport(self.canvas.previewViewport(self.documentVisibleRect), projectId: projectId)
         }
     }
 }
@@ -132,6 +150,7 @@ private final class PageCanvasView: NSView {
     }
 
     private struct Gesture {
+        let id = UUID()
         let mode: Mode
         let sourcePageId: String
         let start: CGPoint
@@ -145,6 +164,13 @@ private final class PageCanvasView: NSView {
         var moved = false
     }
 
+    private struct VisualElement: Equatable {
+        let element: Element
+        let artworkId: UUID?
+        let hasError: Bool
+        let hasSource: Bool
+    }
+
     private unowned let workspace: Workspace
     private let renderer = PageRenderer()
     private var frames: [(id: String, frame: CGRect)] = []
@@ -152,6 +178,10 @@ private final class PageCanvasView: NSView {
     private var layoutWidth = 0.0
     private var gesture: Gesture?
     private var resizedPreview: Preview?
+    private var drawnElements: [String: [VisualElement]] = [:]
+    private var drawnSelection: Selection?
+    private var drawnGrid = false
+    private var cursorTool: CanvasTool?
 
     init(workspace: Workspace) {
         self.workspace = workspace
@@ -167,6 +197,20 @@ private final class PageCanvasView: NSView {
     override var acceptsFirstResponder: Bool { true }
 
     private var viewScale: Double { Double(enclosingScrollView?.magnification ?? 1) }
+    private var previewDensity: Double {
+        let target = viewScale * Double(window?.backingScaleFactor ?? 2)
+        let densities: [Double] = [0.35, 0.5, 0.75, 1, 1.5, 2, 2.5, 3, 4, 6, 8, 10]
+        return densities.first(where: { $0 >= target }) ?? target
+    }
+
+    func previewViewport(_ visible: CGRect) -> PreviewViewport {
+        let pages = frames.compactMap { id, frame -> PreviewViewport.VisiblePage? in
+            let intersection = frame.intersection(visible)
+            guard !intersection.isEmpty else { return nil }
+            return .init(id: id, rect: intersection.offsetBy(dx: -frame.minX, dy: -frame.minY))
+        }
+        return PreviewViewport(pages: pages, density: previewDensity)
+    }
 
     func frameForPage(_ id: String) -> CGRect? { frames.first(where: { $0.id == id })?.frame }
 
@@ -192,8 +236,41 @@ private final class PageCanvasView: NSView {
     }
 
     func updateDrawing() {
-        needsDisplay = true
-        window?.invalidateCursorRects(for: self)
+        if cursorTool != workspace.tool {
+            cursorTool = workspace.tool
+            window?.invalidateCursorRects(for: self)
+        }
+        if drawnSelection != workspace.selection || drawnGrid != workspace.showGrid {
+            drawnSelection = workspace.selection
+            drawnGrid = workspace.showGrid
+            needsDisplay = true
+        }
+        guard let pages = workspace.document?.pages else { return }
+        var current: [String: [VisualElement]] = [:]
+        for (index, item) in frames.enumerated() where item.frame.intersects(visibleRect) {
+            guard pages.indices.contains(index), pages[index].id == item.id else { continue }
+            let visual = pages[index].elements.map { element in
+                var rendered = element
+                rendered.source = nil
+                let preview = workspace.previews[element.id]
+                return VisualElement(element: rendered, artworkId: preview?.artwork?.id,
+                                     hasError: preview?.hasErrors == true, hasSource: hasTypstContents(element))
+            }
+            current[item.id] = visual
+            guard let previous = drawnElements[item.id], previous.count == visual.count else {
+                setNeedsDisplay(item.frame)
+                continue
+            }
+            for (before, after) in zip(previous, visual) where before != after {
+                guard before.element.id == after.element.id, after.element.kind != .stroke else {
+                    setNeedsDisplay(item.frame)
+                    break
+                }
+                let region = before.element.frame.union(after.element.frame).insetBy(dx: -6 / viewScale, dy: -6 / viewScale)
+                setNeedsDisplay(region.offsetBy(dx: item.frame.minX, dy: item.frame.minY))
+            }
+        }
+        drawnElements = current
     }
 
     override func resetCursorRects() {
@@ -324,13 +401,11 @@ private final class PageCanvasView: NSView {
             if element.kind == .typst {
                 element.frame = draft.frame
                 let request = element.compileRequest(prelude: workspace.document?.prelude ?? "")
-                workspace.temporaryPreview(request) { [weak self] preview in
-                    DispatchQueue.main.async {
-                        guard let self, self.gesture?.frame.width == CGFloat(request.width),
-                              self.gesture?.frame.height == CGFloat(request.height), self.gesture?.element?.id == request.id else { return }
-                        self.resizedPreview = preview
-                        self.needsDisplay = true
-                    }
+                let gestureId = draft.id
+                workspace.temporaryPreview(request, density: previewDensity, gesture: gestureId) { [weak self] preview in
+                    guard let self, self.gesture?.id == gestureId else { return }
+                    self.resizedPreview = preview
+                    self.needsDisplay = true
                 }
             }
         case .draw:
@@ -347,7 +422,7 @@ private final class PageCanvasView: NSView {
         guard let draft = gesture else { return }
         gesture = nil
         resizedPreview = nil
-        workspace.temporaryPreview(nil) { _ in }
+        workspace.endTemporaryPreview()
         switch draft.mode {
         case .text:
             if draft.frame.width >= 1 / viewScale, draft.frame.height >= 1 / viewScale {
@@ -551,7 +626,9 @@ final class PageRenderer {
         if let source = page.sourceIndex.flatMap({ original?.page(at: $0) }) {
             drawPDF(source, in: CGRect(x: 0, y: 0, width: page.width, height: page.height), context: context)
         }
-        for element in page.elements where element.id != hidden && !ignoring.contains(element.id) {
+        let clip = context.boundingBoxOfClipPath
+        for element in page.elements where element.id != hidden && !ignoring.contains(element.id)
+            && (element.kind == .stroke || element.frame.insetBy(dx: -1, dy: -1).intersects(clip)) {
             draw(element, preview: previews[element.id], in: context, outlines: outlines, scale: scale)
         }
     }
@@ -573,16 +650,23 @@ final class PageRenderer {
             image.draw(in: element.frame, from: source, operation: .sourceOver, fraction: 1, respectFlipped: true,
                        hints: [.interpolation: NSImageInterpolation.high])
         case .typst:
-            if let page = preview?.pdf?.page(at: 0) {
+            if let artwork = preview?.artwork {
                 context.saveGState()
                 context.clip(to: element.frame)
-                let size = CGSize(width: preview?.request.width ?? element.frame.width,
-                                  height: preview?.request.height ?? element.frame.height)
-                drawPDF(page, in: CGRect(origin: element.frame.origin, size: size), context: context)
+                let rect = CGRect(origin: element.frame.origin, size: artwork.size)
+                switch artwork.contents {
+                case .bitmap(let image):
+                    context.translateBy(x: rect.minX, y: rect.maxY)
+                    context.scaleBy(x: 1, y: -1)
+                    context.interpolationQuality = .low
+                    context.draw(image, in: CGRect(origin: .zero, size: rect.size))
+                case .vector(let document, _):
+                    if let page = document.page(at: 0) { drawPDF(page, in: rect, context: context) }
+                }
                 context.restoreGState()
             }
-            if outlines, preview?.pdf == nil || (element.source ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                let hasError = preview?.diagnostics.contains { $0.severity == "error" } == true
+            let hasError = preview?.hasErrors == true
+            if outlines, preview?.artwork == nil || !hasTypstContents(element) || hasError {
                 context.saveGState()
                 context.setLineDash(phase: 0, lengths: [4 / scale, 3 / scale])
                 context.setLineWidth(1 / scale)
@@ -622,6 +706,10 @@ final class PageRenderer {
         pdf.draw(with: .cropBox, to: context)
         context.restoreGState()
     }
+}
+
+private func hasTypstContents(_ element: Element) -> Bool {
+    element.source?.unicodeScalars.contains { !CharacterSet.whitespacesAndNewlines.contains($0) } == true
 }
 
 struct PageThumbnail: NSViewRepresentable {

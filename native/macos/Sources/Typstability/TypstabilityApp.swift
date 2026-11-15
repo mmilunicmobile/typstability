@@ -433,6 +433,7 @@ private struct PageRail: View {
 
     private func thumbnail(_ page: Page, index: Int, pages: [Page]) -> some View {
         let active = workspace.activePageId == page.id
+        let projectId = workspace.project?.id
         return Button {
             workspace.setActivePage(page.id, jump: true)
         } label: {
@@ -450,6 +451,16 @@ private struct PageRail: View {
         .id(page.id)
         .accessibilityLabel("Page \(index + 1)")
         .accessibilityAddTraits(active ? .isSelected : [])
+        .onAppear {
+            if let projectId {
+                DispatchQueue.main.async { workspace.showThumbnail(page.id, projectId: projectId, shown: true) }
+            }
+        }
+        .onDisappear {
+            if let projectId {
+                DispatchQueue.main.async { workspace.showThumbnail(page.id, projectId: projectId, shown: false) }
+            }
+        }
         .draggable(page.id)
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, pages.contains(where: { $0.id == id }) else { return false }

@@ -39,7 +39,7 @@ struct Inspector: View {
 
     private func textBox(_ element: Element) -> some View {
         let request = element.compileRequest(prelude: workspace.document?.prelude ?? "")
-        let diagnostics = diagnostics(for: request)
+        let diagnostics = diagnostics(workspace.previews[request.id], for: request)
         return VStack(alignment: .leading, spacing: 0) {
             header("Text Box", detail: dimensions(request.width, request.height))
             Form {
@@ -69,7 +69,7 @@ struct Inspector: View {
 
     private var styles: some View {
         let request = workspace.stylesRequest
-        let diagnostics = diagnostics(for: request)
+        let diagnostics = diagnostics(workspace.stylesPreview, for: request)
         return VStack(alignment: .leading, spacing: 0) {
             header("Document Styles")
             Form {
@@ -101,8 +101,8 @@ struct Inspector: View {
 
     private var sizePattern: String { #"(?:^|\n)#set text\(size: ([0-9]+(?:\.[0-9]+)?)pt\)\s*$"# }
 
-    private func diagnostics(for request: CompileRequest) -> [TypstDiagnostic] {
-        guard let preview = workspace.previews[request.id], preview.request == request else { return [] }
+    private func diagnostics(_ preview: Preview?, for request: CompileRequest) -> [TypstDiagnostic] {
+        guard let preview, preview.request == request else { return [] }
         return preview.diagnostics
     }
 

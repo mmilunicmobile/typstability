@@ -36,10 +36,19 @@ The app autosaves to `~/Library/Application Support/Typstability/Projects`. Open
 
 Open a project and enable **Agent Access** from the status bar. Copy the command shown there, then configure your MCP client to run the app executable with `--mcp` and the displayed socket path. The transport is local stdio to a per-session Unix socket. The two tools, `typstability_read_session` and `typstability_edit_session`, use the same revision checking and edit operations as the browser app. Disable access or return to the project library to close the connection.
 
-## Engine tests
+## Live preview
+
+The preview worker prioritizes the active text box, then visible page content and thumbnails. It keeps only the newest queued edit for a box. Typst retains parsed sources for the 64 most recently compiled boxes and reuses unchanged syntax and memoized layout across edits. An incomplete edit leaves the last successful preview visible while the inspector shows current diagnostics.
+
+Small previews render directly into native pixel buffers. Larger previews use vector artwork so they stay sharp when zoomed. PDF exports use vector artwork for every text box.
+
+In an optimized Apple Silicon build, a warmed replay of 40 edits to a dense 480 × 920 pt box, spaced 65 ms apart, rendered all 40 previews at Retina scale. The 95th percentile was about 10 ms across three runs, including the queue, compilation, and offscreen drawing. The previous preview queue rendered only the last edit, 191–199 ms after the last input.
+
+## Tests
 
 ```sh
 cargo test --locked --manifest-path native/engine/Cargo.toml
+./native/test-preview-queue.sh
 ```
 
-The editor compiles in the background when source or box geometry changes and reuses the compiler runtime across edits. Battery use has not been benchmarked.
+Battery use still needs measurement.

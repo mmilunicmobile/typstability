@@ -1,5 +1,7 @@
+use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 use std::ops::Range;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use anyhow::{Result, ensure};
@@ -8,7 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::{OffsetDateTime, UtcOffset};
-use typst::diag::{FileError, FileResult, Severity, SourceDiagnostic};
+use typst::diag::{FileError, FileResult, Severity, SourceDiagnostic, SourceResult};
 use typst::foundations::{Bytes, Datetime};
 use typst::layout::{PageRanges, PagedDocument};
 use typst::syntax::{FileId, Source, VirtualPath};
@@ -18,6 +20,9 @@ use typst::{Library, LibraryExt, World};
 use typstyle_core::{Config, Typstyle};
 
 const DEFAULT_TOP_INSET: f64 = 4.0;
+const RETAINED_PREVIEWS: usize = 64;
+const CACHE_SWEEP_INTERVAL: usize = 32;
+const CACHE_GENERATIONS: usize = 4;
 const HEADER: &str =
     "#set text(font: \"New Computer Modern\", size: 12pt)\n#set page(fill: white)\n";
 const FONTS: [&[u8]; 4] = [
@@ -36,6 +41,13 @@ pub(crate) struct CompileRequest {
     pub height: f64,
     pub top_inset: Option<f64>,
     pub page_fill: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PreviewRequest {
+    id: Option<String>,
+    #[serde(flatten)]
+    request: CompileRequest,
 }
 
 impl CompileRequest {
@@ -95,12 +107,12 @@ static RUNTIME: LazyLock<Runtime> = LazyLock::new(|| {
         .flat_map(|data| Font::iter(Bytes::new(data)))
         .collect();
     let book = LazyHash::new(FontBook::from_fonts(&fonts));
-    let file = FileId::new(None, VirtualPath::new("/preview.typ"));
     Runtime {
         library: LazyHash::new(Library::default()),
         book,
         fonts,
-        source: Mutex::new(Source::new(file, String::new())),
+        sources: Mutex::new(PreviewSources::default()),
+        compiles: AtomicUsize::new(0),
     }
 });
 
@@ -108,7 +120,38 @@ struct Runtime {
     library: LazyHash<Library>,
     book: LazyHash<FontBook>,
     fonts: Vec<Font>,
-    source: Mutex<Source>,
+    sources: Mutex<PreviewSources>,
+    compiles: AtomicUsize,
+}
+
+#[derive(Default)]
+struct PreviewSources {
+    recent: VecDeque<(String, Source)>,
+}
+
+impl PreviewSources {
+    fn update(&mut self, key: &str, text: String) -> Source {
+        let entry = if let Some(index) = self.recent.iter().position(|(id, _)| id == key) {
+            let (id, mut source) = self.recent.remove(index).unwrap();
+            // Typst diffs the text and reparses the changed range. The untouched
+            // nodes keep their spans, which lets the layout cache reuse them.
+            source.replace(&text);
+            (id, source)
+        } else {
+            // Typst permanently interns FileIds in a 16-bit space. Reuse the
+            // least recent slot for a new box instead of interning box IDs.
+            let file = if self.recent.len() == RETAINED_PREVIEWS {
+                self.recent.pop_front().unwrap().1.id()
+            } else {
+                let path = format!("/.typstability/{}/preview.typ", self.recent.len());
+                FileId::new(None, VirtualPath::new(path))
+            };
+            (key.to_owned(), Source::new(file, text))
+        };
+        let source = entry.1.clone();
+        self.recent.push_back(entry);
+        source
+    }
 }
 
 struct BoxWorld<'a> {
@@ -174,14 +217,18 @@ struct EditorRange {
 }
 
 impl Diagnostic {
-    fn from_typst(issue: &SourceDiagnostic, source: &Source, wrapped: &WrappedSource) -> Self {
+    fn from_typst(
+        issue: &SourceDiagnostic,
+        source: &Source,
+        sections: &[(&'static str, Range<usize>)],
+    ) -> Self {
         let range = source.range(issue.span).and_then(|range| {
-            [("source", &wrapped.source), ("prelude", &wrapped.prelude)]
-                .into_iter()
+            sections
+                .iter()
                 .find(|(_, section)| section.start <= range.start && range.start <= section.end)
                 .and_then(|(section, bound)| {
-                    let prefix = wrapped.text.get(bound.start..range.start)?;
-                    let marked = wrapped.text.get(range.start..range.end.min(bound.end))?;
+                    let prefix = source.text().get(bound.start..range.start)?;
+                    let marked = source.text().get(range.start..range.end.min(bound.end))?;
                     let start = prefix.encode_utf16().count();
                     Some(EditorRange {
                         section,
@@ -210,55 +257,94 @@ pub(crate) struct Compiled {
 }
 
 pub(crate) fn compile(request: &CompileRequest) -> Result<Compiled> {
-    let wrapped = request.wrap()?;
+    compile_pdf(request, None)
+}
+
+fn compile_pdf(request: &CompileRequest, id: Option<&str>) -> Result<Compiled> {
+    let (pdf, diagnostics) = compile_with(request, id, |document| {
+        let options = typst_pdf::PdfOptions {
+            page_ranges: Some(PageRanges::new(vec![
+                Some(NonZeroUsize::MIN)..=Some(NonZeroUsize::MIN),
+            ])),
+            tagged: false,
+            ..Default::default()
+        };
+        typst_pdf::pdf(&document, &options)
+    })?;
+    Ok(Compiled { pdf, diagnostics })
+}
+
+pub(crate) struct Layout {
+    pub document: Option<PagedDocument>,
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+pub(crate) fn compile_layout(request: &CompileRequest, id: Option<&str>) -> Result<Layout> {
+    let (document, diagnostics) = compile_with(request, id, Ok)?;
+    Ok(Layout {
+        document,
+        diagnostics,
+    })
+}
+
+fn compile_with<T>(
+    request: &CompileRequest,
+    id: Option<&str>,
+    render: impl FnOnce(PagedDocument) -> SourceResult<T>,
+) -> Result<(Option<T>, Vec<Diagnostic>)> {
+    let WrappedSource {
+        text,
+        prelude,
+        source: body,
+    } = request.wrap()?;
     let runtime = &*RUNTIME;
-    // Source::replace incrementally reparses a changed range. Typst's layout
-    // memoization shares the same library and font book across preview requests.
-    let mut source = runtime
-        .source
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    source.replace(&wrapped.text);
+    let source = if let Some(id) = id {
+        runtime
+            .sources
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .update(id, text)
+    } else {
+        // Export can run while the preview worker is busy and leaves its sources warm.
+        Source::new(FileId::new(None, VirtualPath::new("/preview.typ")), text)
+    };
+    // Eviction walks every memoized function. Amortize the sweep across edits
+    // and keep enough generations for a box to stay warm between visits.
+    let count = runtime.compiles.fetch_add(1, Ordering::Relaxed);
+    if count % CACHE_SWEEP_INTERVAL == CACHE_SWEEP_INTERVAL - 1 {
+        typst::comemo::evict(CACHE_GENERATIONS);
+    }
     let world = BoxWorld {
         runtime,
         source: &source,
         now: OffsetDateTime::now_utc(),
     };
+    let sections = [("source", body), ("prelude", prelude)];
     let result = typst::compile::<PagedDocument>(&world);
     let mut diagnostics: Vec<_> = result
         .warnings
         .iter()
-        .map(|issue| Diagnostic::from_typst(issue, &source, &wrapped))
+        .map(|issue| Diagnostic::from_typst(issue, &source, &sections))
         .collect();
-    let options = typst_pdf::PdfOptions {
-        page_ranges: Some(PageRanges::new(vec![
-            Some(NonZeroUsize::MIN)..=Some(NonZeroUsize::MIN),
-        ])),
-        tagged: false,
-        ..Default::default()
-    };
-    let pdf = match result
-        .output
-        .and_then(|document| typst_pdf::pdf(&document, &options))
-    {
-        Ok(pdf) => Some(pdf),
+    let output = match result.output.and_then(render) {
+        Ok(output) => Some(output),
         Err(issues) => {
             diagnostics.extend(
                 issues
                     .iter()
-                    .map(|issue| Diagnostic::from_typst(issue, &source, &wrapped)),
+                    .map(|issue| Diagnostic::from_typst(issue, &source, &sections)),
             );
             None
         }
     };
-    typst::comemo::evict(20);
-    Ok(Compiled { pdf, diagnostics })
+    Ok((output, diagnostics))
 }
 
 pub(crate) fn call(operation: &str, request: Value) -> Result<Value> {
     match operation {
         "compile" => {
-            let compiled = compile(&serde_json::from_value(request)?)?;
+            let input: PreviewRequest = serde_json::from_value(request)?;
+            let compiled = compile_pdf(&input.request, input.id.as_deref())?;
             Ok(
                 json!({ "pdf": compiled.pdf.map(|pdf| STANDARD.encode(pdf)), "diagnostics": compiled.diagnostics }),
             )
@@ -333,5 +419,41 @@ mod tests {
         let range = output.diagnostics[0].range.as_ref().unwrap();
         assert_eq!(range.section, "prelude");
         assert_eq!((range.start, range.end), (20, 25));
+    }
+
+    #[test]
+    fn interleaved_box_edits_preserve_unchanged_syntax_spans() {
+        let mut sources = PreviewSources::default();
+        let before = sources.update("first", "Kept paragraph.\n\nOriginal text.\n".into());
+        let first_paragraph = before.root().children().next().unwrap();
+        let original_span = first_paragraph.span();
+        let other = sources.update("other", "#let sample = [Other box]\n#sample".into());
+        assert_ne!(before.id(), other.id());
+
+        let edited = sources.update("first", "Kept paragraph.\n\nNew text.\n".into());
+        assert_eq!(edited.id(), before.id());
+        assert_eq!(
+            edited.root().children().next().unwrap().span(),
+            original_span
+        );
+        assert_eq!(
+            &edited.text()[edited.range(original_span).unwrap()],
+            first_paragraph.text().as_str()
+        );
+        assert_eq!(edited.text(), "Kept paragraph.\n\nNew text.\n");
+    }
+
+    #[test]
+    fn evicted_boxes_reuse_virtual_file_slots() {
+        let mut sources = PreviewSources::default();
+        let first = sources.update("first", "Original".into());
+        for index in 1..RETAINED_PREVIEWS {
+            sources.update(&index.to_string(), "Another box".into());
+        }
+
+        let replacement = sources.update("replacement", "Replacement".into());
+        assert_eq!(replacement.id(), first.id());
+        assert_eq!(sources.recent.len(), RETAINED_PREVIEWS);
+        assert_eq!(replacement.text(), "Replacement");
     }
 }
