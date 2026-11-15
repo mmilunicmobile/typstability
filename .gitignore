@@ -3,3 +3,5 @@ dist
 .DS_Store
 *.local
 coverage
+native/build/
+native/engine/target/

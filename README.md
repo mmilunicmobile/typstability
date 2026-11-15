@@ -5,6 +5,8 @@
 
 A minimal, local-first PDF editor with Typst text boxes. Open a PDF, add images, draw, insert blank pages, and export a new PDF without uploading the document.
 
+The [native macOS app](native/README.md) uses Rust for Typst compilation, formatting, and editable PDF export. It reads and writes the same project files as the web app.
+
 ## Editing
 
 - Choose the **Text** tool, then drag on a page to create a text box. The bundled Typst WebAssembly compiler keeps a long-lived incremental compilation session, so the preview updates as you type.

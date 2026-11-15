@@ -1,0 +1,29 @@
+[package]
+name = "typstability-engine"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+lopdf = { version = "0.47", default-features = false }
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+time = { version = "0.3", features = ["local-offset"] }
+typst = "=0.14.2"
+typst-pdf = "=0.14.2"
+typstyle-core = "0.15.1"
+uuid = { version = "1", features = ["v4"] }
+
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = "debuginfo"
