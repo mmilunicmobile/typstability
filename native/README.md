@@ -1,5 +1,8 @@
 # Typstability for macOS
 
+> [!WARNING]
+> The native app is close to an MVP and still has plenty of bugs. Treat this as an early preview and keep backups of projects you care about.
+
 Typstability for macOS uses AppKit and SwiftUI for the canvas and project library. The source editor uses [CodeEditSourceEditor](https://github.com/CodeEditApp/CodeEditSourceEditor) with highlights supplied by Typst's parser. The app links the Rust Typst compiler, Typstyle formatter, and editable PDF engine directly. PDFKit draws original pages and compiled previews. Tinymist communicates over standard I/O.
 
 ## Build and open
