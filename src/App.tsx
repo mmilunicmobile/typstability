@@ -23,6 +23,8 @@ import { useProjects } from './lib/use-projects'
 import { downloadProject, parseProject } from './lib/project-file'
 import { ProjectLibrary } from './components/ProjectLibrary'
 import { compileTypstSvg } from './typst/client'
+import { useBackgroundPreviews } from './lib/use-background-previews'
+import { useDocumentVisible } from './lib/use-document-visible'
 import { migrateTextBoxPadding, TEXT_BOX_PADDING_VERSION } from './lib/text-box-padding'
 import { TYPST_TOP_HEADROOM } from './typst/source'
 import { strokeTouchesPoint } from './lib/geometry'
@@ -57,6 +59,8 @@ function thumbnailDropSide(event: ReactDragEvent<HTMLElement>): DropSide {
 }
 
 function App() {
+  const visible = useDocumentVisible()
+  const [documentEpoch, setDocumentEpoch] = useState(0)
   const documentHistory = useHistoryState(emptyDocument())
   const document = documentHistory.value
   const setDocumentState = documentHistory.set
@@ -89,7 +93,6 @@ function App() {
   const imageInputRef = useRef<HTMLInputElement>(null)
   const compileBurstStartRef = useRef<number | null>(null)
   const handledFinalCompileRef = useRef(0)
-  const backgroundPreviewRequests = useRef(new Map<string, string>())
   const draggingPageIdRef = useRef<string | null>(null)
   const documentEpochRef = useRef(0)
 
@@ -97,7 +100,7 @@ function App() {
     const next = migrateTextBoxPadding(incoming)
     generation.current += 1
     documentEpochRef.current += 1
-    backgroundPreviewRequests.current.clear()
+    setDocumentEpoch((epoch) => epoch + 1)
     draggingPageIdRef.current = null
     setDraggingPageId(null)
     setPageDropTarget(null)
@@ -176,8 +179,9 @@ function App() {
   }, [updateDocument])
 
   useEffect(() => {
-    if (!selectedTypstId || selectedTypstSource === undefined || selectedTypstWidth === undefined || selectedTypstHeight === undefined || !selectedPageId) return
+    if (!visible || !selectedTypstId || selectedTypstSource === undefined || selectedTypstWidth === undefined || selectedTypstHeight === undefined || !selectedPageId) return
     let cancelled = false
+    const controller = new AbortController()
     const revision = generation.current
     const id = selectedTypstId
     const pageId = selectedPageId
@@ -195,7 +199,7 @@ function App() {
     const delay = forceFinal ? 0 : Math.max(0, Math.min(40, 80 - elapsed))
     const timer = window.setTimeout(() => {
       compileBurstStartRef.current = null
-      compileTypstSvg(source, width, height, prelude, pageFill)
+      compileTypstSvg(source, width, height, prelude, pageFill, { signal: controller.signal })
         .then((previewSvg) => {
           if (cancelled || revision !== generation.current) return
           updateDocument((current) => ({
@@ -241,8 +245,9 @@ function App() {
           }), false)
         })
     }, delay)
-    return () => { cancelled = true; window.clearTimeout(timer) }
+    return () => { cancelled = true; controller.abort(); window.clearTimeout(timer) }
   }, [
+    visible,
     selectedTypstSource,
     selectedTypstWidth,
     selectedTypstHeight,
@@ -254,68 +259,22 @@ function App() {
     updateDocument,
   ])
 
-  useEffect(() => {
-    const prelude = document.prelude
-    for (const page of document.pages) {
-      for (const element of page.elements) {
-        if (element.kind !== 'typst' || (page.id === selectedPageId && element.id === selectedTypstId)) continue
-        if (element.previewSvg && element.previewSource === element.source
-          && element.previewWidth === element.width && element.previewHeight === element.height
-          && element.previewHeadroom === TYPST_TOP_HEADROOM
-          && element.previewPrelude === prelude
-          && element.previewPageFill === (element.pageFill ?? '')) continue
-        const pageFill = element.pageFill ?? ''
-        const key = JSON.stringify([element.source, element.width, element.height, prelude, pageFill])
-        if (backgroundPreviewRequests.current.get(element.id) === key) continue
-        backgroundPreviewRequests.current.set(element.id, key)
-        const { id, source, width, height } = element
-        const pageId = page.id
-        compileTypstSvg(source, width, height, prelude, pageFill)
-          .then((previewSvg) => {
-            if (backgroundPreviewRequests.current.get(id) === key) backgroundPreviewRequests.current.delete(id)
-            updateDocument((current) => ({
-              ...current,
-              pages: current.pages.map((candidate) => candidate.id === pageId ? {
-                ...candidate,
-                elements: candidate.elements.map((item) => item.kind === 'typst' && item.id === id
-                  && item.source === source && item.width === width && item.height === height
-                  && current.prelude === prelude
-                  && (item.pageFill ?? '') === pageFill
-                  ? { ...item, previewSvg, previewHeadroom: TYPST_TOP_HEADROOM, previewSource: source, previewWidth: width,
-                    previewHeight: height, previewPrelude: prelude,
-                    previewPageFill: pageFill, error: undefined }
-                  : item),
-              } : candidate),
-            }), false)
-          })
-          .catch((error) => updateDocument((current) => ({
-            ...current,
-            pages: current.pages.map((candidate) => candidate.id === pageId ? {
-              ...candidate,
-              elements: candidate.elements.map((item) => item.kind === 'typst' && item.id === id
-                && item.source === source && item.width === width && item.height === height
-                && current.prelude === prelude
-                && (item.pageFill ?? '') === pageFill
-                ? { ...item, error: error instanceof Error ? error.message : String(error) }
-                : item),
-            } : candidate),
-          }), false))
-      }
-    }
-  }, [document.pages, document.prelude, selectedPageId, selectedTypstId, updateDocument])
+  useBackgroundPreviews(document, selectedPageId, selectedTypstId, documentEpoch,
+    visible && !library.libraryOpen, updateDocument)
 
   useEffect(() => {
-    if (!preludeOpen) return
+    if (!visible || !preludeOpen) return
+    const controller = new AbortController()
     setPreludeError(undefined)
     let cancelled = false
     const prelude = document.prelude
     const timer = window.setTimeout(() => {
-      compileTypstSvg('', 240, 120, prelude)
+      compileTypstSvg('', 240, 120, prelude, undefined, { signal: controller.signal })
         .then(() => { if (!cancelled) setPreludeError(undefined) })
         .catch((error) => { if (!cancelled) setPreludeError(error instanceof Error ? error.message : String(error)) })
     }, 80)
-    return () => { cancelled = true; window.clearTimeout(timer) }
-  }, [document.prelude, preludeOpen])
+    return () => { cancelled = true; controller.abort(); window.clearTimeout(timer) }
+  }, [visible, document.prelude, preludeOpen])
 
   const openPdf = async (file?: File) => {
     if (!file) return

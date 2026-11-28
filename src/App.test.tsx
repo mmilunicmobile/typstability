@@ -187,7 +187,7 @@ describe('Typst box settings', () => {
     expect(screen.getByRole('textbox', { name: 'Text & Typst source' })).toHaveFocus()
     expect(screen.queryByRole('spinbutton', { name: 'Top inset' })).not.toBeInTheDocument()
     fireEvent.change(screen.getByLabelText('Fill (Typst)'), { target: { value: 'none' } })
-    await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '', 'none'))
+    await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '', 'none', expect.anything()))
   })
 })
 
@@ -254,7 +254,7 @@ describe('document styles', () => {
     const fontSize = screen.getByRole('spinbutton', { name: /Font size for all text boxes/ })
     fireEvent.change(fontSize, { target: { value: '10' } })
     expect(fontSize).toHaveValue(10)
-    await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '#set text(size: 10pt)', ''))
+    await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '#set text(size: 10pt)', '', expect.anything()))
     expect(screen.queryByRole('spinbutton', { name: /Top padding/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Close document styles' }))
     expect(screen.queryByRole('spinbutton', { name: 'Top inset' })).not.toBeInTheDocument()
