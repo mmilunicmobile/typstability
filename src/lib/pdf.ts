@@ -5,14 +5,14 @@ import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { EditorDocument, EditorPage, ImageElement, PageElement, StrokeElement, TypstElement } from '../types'
 import { uid } from '../types'
 import { compileTypstPdf } from '../typst/client'
-import { DEFAULT_TYPST_TOP_INSET } from '../typst/source'
+import { TYPST_TOP_HEADROOM } from '../typst/source'
 import { imageSourceBox, isValidImageCrop } from './image-crop'
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker
 
 const appKey = PDFName.of('Typstability')
 const annotationPrefix = 'Typstability:'
-type SavedElement = ImageElement | StrokeElement | Omit<TypstElement, 'previewSvg' | 'previewSource' | 'previewWidth' | 'previewHeight' | 'previewPrelude' | 'previewTopInset' | 'previewPageFill' | 'error'>
+type SavedElement = ImageElement | StrokeElement | Omit<TypstElement, 'previewSvg' | 'previewSource' | 'previewWidth' | 'previewHeight' | 'previewPrelude' | 'previewHeadroom' | 'previewPageFill' | 'error'>
 type Manifest = { version: 1; prelude: string; defaultTopInset?: number; pages: SavedElement[][] }
 
 function validElement(value: unknown): value is SavedElement {
@@ -215,12 +215,12 @@ async function addElementAnnotation(
   let bounds: { x: number; y: number; width: number; height: number }
   let appearanceRef
   if (element.kind === 'typst') {
-    bounds = element
+    bounds = { ...element, y: element.y - TYPST_TOP_HEADROOM, height: element.height + TYPST_TOP_HEADROOM }
     const fragment = await compileTypstPdf(element.source, element.width, element.height, prelude,
-      element.topInset ?? DEFAULT_TYPST_TOP_INSET, element.pageFill ?? '')
+      element.pageFill ?? '')
     const [embedded] = await output.embedPdf(fragment, [0])
-    appearanceRef = appearance(output, element.width, element.height,
-      `q ${element.width / embedded.width} 0 0 ${element.height / embedded.height} 0 0 cm /Artwork Do Q`,
+    appearanceRef = appearance(output, bounds.width, bounds.height,
+      `q ${bounds.width / embedded.width} 0 0 ${bounds.height / embedded.height} 0 0 cm /Artwork Do Q`,
       { XObject: { Artwork: embedded.ref } })
   } else if (element.kind === 'image') {
     bounds = element

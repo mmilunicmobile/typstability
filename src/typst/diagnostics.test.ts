@@ -12,7 +12,7 @@ function compilerLocation(text: string, offset: number) {
 
 describe('compiler and language server source mapping', () => {
   it('uses exactly the compiler wrapper and maps both multiline source sections', () => {
-    const args = ['First\n#brand', '#let brand = red\n#let second = 2\n', 120, 80, 3, 'none'] as const
+    const args = ['First\n#brand', '#let brand = red\n#let second = 2\n', 120, 80, 'none'] as const
     const mapped = mapSource(...args)
     expect(mapped.text).toBe(wrapSource(...args))
     expect(mapped.text.slice(mapped.prelude.from, mapped.prelude.to)).toBe(args[1])

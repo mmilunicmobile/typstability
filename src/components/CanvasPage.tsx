@@ -17,6 +17,7 @@ import type {
 import { GRID_SPACING, snapBoxPosition, type AlignmentGuides } from '../lib/alignment'
 import { renderPdfPage } from '../lib/pdf'
 import { canCreateBox, minimumBoxDimension, MIN_BOX_SCREEN_PIXELS } from '../lib/boxes'
+import { TYPST_TOP_HEADROOM } from '../typst/source'
 import { imageSourceBox } from '../lib/image-crop'
 
 function useImage(source?: string, isSvg = false) {
@@ -155,9 +156,9 @@ function CanvasObject({ element, zoom, page, snapEnabled, onGuides, interactive,
         x={element.x}
         y={element.y}
         clipX={0}
-        clipY={0}
+        clipY={element.kind === 'typst' ? -TYPST_TOP_HEADROOM : 0}
         clipWidth={element.width}
-        clipHeight={element.height}
+        clipHeight={element.height + (element.kind === 'typst' ? TYPST_TOP_HEADROOM : 0)}
         listening={false}
       >
         {element.kind === 'image' ? (
@@ -176,9 +177,9 @@ function CanvasObject({ element, zoom, page, snapEnabled, onGuides, interactive,
               <KonvaImage
                 image={image}
                 x={0}
-                y={0}
+                y={-TYPST_TOP_HEADROOM}
                 width={element.previewWidth ?? element.width}
-                height={element.previewHeight ?? element.height}
+                height={(element.previewHeight ?? element.height) + TYPST_TOP_HEADROOM}
                 listening={false}
               />
             ) : (

@@ -23,7 +23,7 @@ import { useProjects } from './lib/use-projects'
 import { downloadProject, parseProject } from './lib/project-file'
 import { ProjectLibrary } from './components/ProjectLibrary'
 import { compileTypstSvg } from './typst/client'
-import { DEFAULT_TYPST_TOP_INSET } from './typst/source'
+import { TYPST_TOP_HEADROOM } from './typst/source'
 import { strokeTouchesPoint } from './lib/geometry'
 import { reorderPages } from './lib/pages'
 import { nudgeElement } from './lib/nudge'
@@ -102,7 +102,12 @@ function App() {
     setImageDropTarget(null)
     setDragPreview(null)
     setPreludeError(undefined)
-    resetDocumentState(next)
+    // Older saved previews have no headroom. Recompile before displaying them.
+    resetDocumentState({ ...next, pages: next.pages.map((page) => ({ ...page,
+      elements: page.elements.map((element) => element.kind === 'typst'
+        && element.previewHeadroom !== TYPST_TOP_HEADROOM
+        ? { ...element, previewSvg: undefined } : element),
+    })) })
     setSelection(null)
     setActivePageId(next.pages[0]?.id ?? null)
     setTool('select')
@@ -130,7 +135,6 @@ function App() {
   const selectedTypstSource = selectedTypst?.source
   const selectedTypstWidth = selectedTypst?.width
   const selectedTypstHeight = selectedTypst?.height
-  const selectedTypstTopInset = selectedTypst?.topInset ?? DEFAULT_TYPST_TOP_INSET
   const selectedTypstPageFill = selectedTypst?.pageFill ?? ''
   const selectedPageId = selection?.pageId
 
@@ -178,7 +182,6 @@ function App() {
     const source = selectedTypstSource
     const width = selectedTypstWidth
     const height = selectedTypstHeight
-    const topInset = selectedTypstTopInset
     const pageFill = selectedTypstPageFill
     const prelude = document.prelude
     const forceFinal = handledFinalCompileRef.current !== finalCompileRevision
@@ -190,7 +193,7 @@ function App() {
     const delay = forceFinal ? 0 : Math.max(0, Math.min(40, 80 - elapsed))
     const timer = window.setTimeout(() => {
       compileBurstStartRef.current = null
-      compileTypstSvg(source, width, height, prelude, topInset, pageFill)
+      compileTypstSvg(source, width, height, prelude, pageFill)
         .then((previewSvg) => {
           if (cancelled || revision !== generation.current) return
           updateDocument((current) => ({
@@ -201,16 +204,15 @@ function App() {
                   elements: page.elements.map((element) =>
                     element.id === id && element.kind === 'typst'
                     && current.prelude === prelude && element.source === source && element.width === width && element.height === height
-                    && (element.topInset ?? DEFAULT_TYPST_TOP_INSET) === topInset
                     && (element.pageFill ?? '') === pageFill
                       ? {
                           ...element,
                           previewSvg,
+                          previewHeadroom: TYPST_TOP_HEADROOM,
                           previewSource: source,
                           previewWidth: width,
                           previewHeight: height,
                           previewPrelude: prelude,
-                          previewTopInset: topInset,
                           previewPageFill: pageFill,
                           error: undefined,
                         }
@@ -229,7 +231,6 @@ function App() {
                   elements: page.elements.map((element) =>
                     element.id === id && element.kind === 'typst'
                     && current.prelude === prelude && element.source === source && element.width === width && element.height === height
-                    && (element.topInset ?? DEFAULT_TYPST_TOP_INSET) === topInset
                     && (element.pageFill ?? '') === pageFill
                       ? { ...element, error: error instanceof Error ? error.message : String(error) }
                       : element),
@@ -243,7 +244,6 @@ function App() {
     selectedTypstSource,
     selectedTypstWidth,
     selectedTypstHeight,
-    selectedTypstTopInset,
     selectedTypstPageFill,
     selectedTypstId,
     selectedPageId,
@@ -259,17 +259,16 @@ function App() {
         if (element.kind !== 'typst' || (page.id === selectedPageId && element.id === selectedTypstId)) continue
         if (element.previewSvg && element.previewSource === element.source
           && element.previewWidth === element.width && element.previewHeight === element.height
+          && element.previewHeadroom === TYPST_TOP_HEADROOM
           && element.previewPrelude === prelude
-          && element.previewTopInset === (element.topInset ?? DEFAULT_TYPST_TOP_INSET)
           && element.previewPageFill === (element.pageFill ?? '')) continue
-        const topInset = element.topInset ?? DEFAULT_TYPST_TOP_INSET
         const pageFill = element.pageFill ?? ''
-        const key = JSON.stringify([element.source, element.width, element.height, prelude, topInset, pageFill])
+        const key = JSON.stringify([element.source, element.width, element.height, prelude, pageFill])
         if (backgroundPreviewRequests.current.get(element.id) === key) continue
         backgroundPreviewRequests.current.set(element.id, key)
         const { id, source, width, height } = element
         const pageId = page.id
-        compileTypstSvg(source, width, height, prelude, topInset, pageFill)
+        compileTypstSvg(source, width, height, prelude, pageFill)
           .then((previewSvg) => {
             if (backgroundPreviewRequests.current.get(id) === key) backgroundPreviewRequests.current.delete(id)
             updateDocument((current) => ({
@@ -279,10 +278,9 @@ function App() {
                 elements: candidate.elements.map((item) => item.kind === 'typst' && item.id === id
                   && item.source === source && item.width === width && item.height === height
                   && current.prelude === prelude
-                  && (item.topInset ?? DEFAULT_TYPST_TOP_INSET) === topInset
                   && (item.pageFill ?? '') === pageFill
-                  ? { ...item, previewSvg, previewSource: source, previewWidth: width,
-                    previewHeight: height, previewPrelude: prelude, previewTopInset: topInset,
+                  ? { ...item, previewSvg, previewHeadroom: TYPST_TOP_HEADROOM, previewSource: source, previewWidth: width,
+                    previewHeight: height, previewPrelude: prelude,
                     previewPageFill: pageFill, error: undefined }
                   : item),
               } : candidate),
@@ -295,7 +293,6 @@ function App() {
               elements: candidate.elements.map((item) => item.kind === 'typst' && item.id === id
                 && item.source === source && item.width === width && item.height === height
                 && current.prelude === prelude
-                && (item.topInset ?? DEFAULT_TYPST_TOP_INSET) === topInset
                 && (item.pageFill ?? '') === pageFill
                 ? { ...item, error: error instanceof Error ? error.message : String(error) }
                 : item),
@@ -344,12 +341,12 @@ function App() {
         if (element.kind !== 'typst') continue
         try {
           element.previewSvg = await compileTypstSvg(element.source, element.width, element.height, next.prelude,
-            element.topInset ?? DEFAULT_TYPST_TOP_INSET, element.pageFill ?? '')
+            element.pageFill ?? '')
+          element.previewHeadroom = TYPST_TOP_HEADROOM
           element.previewSource = element.source
           element.previewWidth = element.width
           element.previewHeight = element.height
           element.previewPrelude = next.prelude
-          element.previewTopInset = element.topInset ?? DEFAULT_TYPST_TOP_INSET
           element.previewPageFill = element.pageFill ?? ''
         } catch (e) { element.error = String(e) }
       }
@@ -410,7 +407,6 @@ function App() {
       kind: 'typst',
       ...box,
       source: '',
-      topInset: document.defaultTopInset ?? DEFAULT_TYPST_TOP_INSET,
     }
     updateDocument((current) => ({
       ...current,
@@ -816,7 +812,6 @@ function App() {
             sessions={editorSessions}
             focusRequest={sourceFocusRequest}
             onSourceChange={(source) => updateElement(selection.pageId, { ...selectedTypst, source, error: undefined })}
-            onTopInsetChange={(topInset) => updateElement(selection.pageId, { ...selectedTypst, topInset })}
             onDocumentStyles={() => setPreludeOpen(true)}
             onPageFillChange={(pageFill) => updateElement(selection.pageId, { ...selectedTypst, pageFill })}
             onDelete={deleteSelection}
@@ -835,12 +830,6 @@ function App() {
         {preludeOpen && (
           <PreludeInspector
             source={document.prelude}
-            defaultTopInset={document.defaultTopInset ?? DEFAULT_TYPST_TOP_INSET}
-            onDefaultTopInsetChange={(defaultTopInset) => updateDocument((current) => ({ ...current, defaultTopInset }))}
-            onApplyPadding={() => updateDocument((current) => ({ ...current, pages: current.pages.map((page) => ({
-              ...page, elements: page.elements.map((element) => element.kind === 'typst'
-                ? { ...element, topInset: current.defaultTopInset ?? DEFAULT_TYPST_TOP_INSET } : element),
-            })) }))}
             documentKey={`${library.activeId}:prelude`}
             sessions={editorSessions}
             error={preludeError}
@@ -853,6 +842,7 @@ function App() {
             className="object-drag-preview"
             style={{
               left: dragPreview.clientX - dragPreview.grabOffset.x * zoom,
+              overflow: dragPreview.element.kind === 'typst' ? 'visible' : 'hidden',
               top: dragPreview.clientY - dragPreview.grabOffset.y * zoom,
               width: dragPreview.element.width * zoom,
               height: dragPreview.element.height * zoom,
@@ -865,6 +855,9 @@ function App() {
               <img
                 src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(dragPreview.element.previewSvg)}`}
                 alt=""
+                style={{ position: 'absolute', top: -TYPST_TOP_HEADROOM * zoom,
+                  width: (dragPreview.element.previewWidth ?? dragPreview.element.width) * zoom,
+                  height: ((dragPreview.element.previewHeight ?? dragPreview.element.height) + TYPST_TOP_HEADROOM) * zoom }}
               />
             )}
           </div>

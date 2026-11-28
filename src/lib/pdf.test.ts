@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest'
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, decodePDFRawStream } from 'pdf-lib'
 import * as pdfjs from 'pdfjs-dist'
 import type { EditorDocument } from '../types'
 import { exportPdf, readPdf } from './pdf'
@@ -11,7 +11,7 @@ vi.mock('pdfjs-dist', () => import('pdfjs-dist/legacy/build/pdf.mjs'))
 vi.mock('../typst/client', () => ({
   compileTypstPdf: async (_source: string, width: number, height: number) => {
     const pdf = await PDFDocument.create()
-    pdf.addPage([width, height]).drawText('Typeset', { x: 4, y: height - 16 })
+    pdf.addPage([width, height + 20]).drawText('Typeset', { x: 4, y: height - 16 })
     return pdf.save()
   },
 }))
@@ -67,6 +67,7 @@ describe('editable PDF round trip', () => {
     expect(exported.getPage(0).node.Annots()?.size()).toBe(3)
     const firstAnnotation = exported.context.lookup(exported.getPage(0).node.Annots()!.get(0), PDFDict)
     expect(firstAnnotation.lookup(PDFName.of('AP'), PDFDict).get(PDFName.of('N'))).toBeTruthy()
+    expect(firstAnnotation.lookup(PDFName.of('Rect'), PDFArray).asArray().map((value) => Number(value.toString()))).toEqual([24, 702, 154, 782])
     expect(firstAnnotation.lookup(PDFName.of('NM'), PDFHexString).decodeText()).toBe('Typstability:type-1')
     const imageAnnotation = exported.context.lookup(exported.getPage(0).node.Annots()!.get(1), PDFDict)
     const imageAppearance = exported.context.lookup(imageAnnotation.lookup(PDFName.of('AP'), PDFDict).get(PDFName.of('N')))

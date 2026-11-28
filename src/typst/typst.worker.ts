@@ -17,7 +17,6 @@ type Request = {
   prelude: string
   width: number
   height: number
-  topInset?: number
   pageFill?: string
 }
 
@@ -86,11 +85,11 @@ async function getRenderSession(runtime: Runtime) {
   return runtime.renderSessionReady
 }
 
-async function processRequest({ id, format, source, prelude, width, height, topInset, pageFill }: Request) {
+async function processRequest({ id, format, source, prelude, width, height, pageFill }: Request) {
   let stage = 'initialize runtime'
   try {
     const runtime = await initialize()
-    const mainContent = wrapSource(source, prelude, width, height, topInset, pageFill)
+    const mainContent = wrapSource(source, prelude, width, height, pageFill)
     if (format === 'svg') {
       stage = 'update source'
       runtime.compiler.addSource('/preview.typ', mainContent)
