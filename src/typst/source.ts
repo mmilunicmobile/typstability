@@ -1,4 +1,5 @@
-export const DEFAULT_TYPST_TOP_INSET = 4
+// Extra artwork above the logical box; consumers offset it upward by this amount.
+export const TYPST_TOP_HEADROOM = 20
 
 export type SourceSection = 'source' | 'prelude'
 export type WrappedSource = {
@@ -14,13 +15,10 @@ export function mapSource(
   prelude: string,
   width: number,
   height: number,
-  topInset = DEFAULT_TYPST_TOP_INSET,
   pageFill = '',
 ): WrappedSource {
-  // Keep a sliver of usable content when a box is resized very small.
-  const inset = Math.min(Math.max(0, topInset), Math.max(0, height - Math.min(1, height / 2)))
   const head = '#set text(font: "New Computer Modern", size: 12pt)\n#set page(fill: white)\n'
-  const middle = `\n#set page(width: ${width}pt, height: ${height}pt, margin: (left: 0pt, right: 0pt, top: ${inset}pt, bottom: 0pt))\n${pageFill.trim() ? `#set page(fill: ${pageFill.trim()})` : ''}\n#block(width: 100%, height: 100%, clip: true)[\n`
+  const middle = `\n#set page(width: ${width}pt, height: ${height + TYPST_TOP_HEADROOM}pt, margin: 0pt)\n${pageFill.trim() ? `#set page(fill: ${pageFill.trim()})` : ''}\n#block(width: 100%, height: 100%, clip: true)[\n#v(${TYPST_TOP_HEADROOM}pt, weak: false)\n`
   const preludeFrom = head.length
   const sourceFrom = preludeFrom + prelude.length + middle.length
   return {

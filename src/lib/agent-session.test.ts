@@ -31,7 +31,7 @@ describe('agent session edits', () => {
     expect(next.pages[0].elements).toHaveLength(3)
     expect(next.pages[0].elements[0]).toMatchObject({ source: 'New', width: 200, height: 70 })
     expect(next.pages[0].elements[1]).toMatchObject({ x: 30, dataUrl: 'private image bytes' })
-    expect(next.pages[0].elements[2]).toMatchObject({ source: 'Added', topInset: 4 })
+    expect(next.pages[0].elements[2]).toMatchObject({ source: 'Added' })
     expect(original).toEqual(document())
     expect(next.originalPdf).toBe(original.originalPdf)
   })

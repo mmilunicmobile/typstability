@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { EditorPage, ImageElement, TypstElement } from '../types'
 import { renderPdfPage } from '../lib/pdf'
+import { TYPST_TOP_HEADROOM } from '../typst/source'
 import { imageCropStyle } from '../lib/image-crop'
 
 const THUMBNAIL_WIDTH = 100
@@ -22,13 +23,13 @@ function ThumbnailObject({ element, page }: { element: ImageElement | TypstEleme
   return (
     <span className="thumbnail-object" style={{
       left: `${element.x / page.width * 100}%`,
-      top: `${element.y / page.height * 100}%`,
+      top: `${(element.y - (element.kind === 'typst' ? TYPST_TOP_HEADROOM : 0)) / page.height * 100}%`,
       width: `${element.width / page.width * 100}%`,
-      height: `${element.height / page.height * 100}%`,
+      height: `${(element.height + (element.kind === 'typst' ? TYPST_TOP_HEADROOM : 0)) / page.height * 100}%`,
     }}>
       <img src={source} alt="" draggable={false} style={element.kind === 'typst' ? {
         width: `${(element.previewWidth ?? element.width) / element.width * 100}%`,
-        height: `${(element.previewHeight ?? element.height) / element.height * 100}%`,
+        height: `${((element.previewHeight ?? element.height) + TYPST_TOP_HEADROOM) / (element.height + TYPST_TOP_HEADROOM) * 100}%`,
       } : imageCropStyle(element)} />
     </span>
   )

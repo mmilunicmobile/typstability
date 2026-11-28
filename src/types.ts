@@ -23,6 +23,7 @@ export type TypstElement = {
   width: number
   height: number
   source: string
+  /** Legacy project metadata; ignored by rendering. */
   topInset?: number
   pageFill?: string
   previewSvg?: string
@@ -30,7 +31,7 @@ export type TypstElement = {
   previewWidth?: number
   previewHeight?: number
   previewPrelude?: string
-  previewTopInset?: number
+  previewHeadroom?: number
   previewPageFill?: string
   error?: string
 }
@@ -56,6 +57,7 @@ export type EditorPage = {
 export type EditorDocument = {
   name: string
   prelude: string
+  /** Legacy project metadata; ignored by rendering. */
   defaultTopInset?: number
   originalPdf: Uint8Array | null
   pages: EditorPage[]

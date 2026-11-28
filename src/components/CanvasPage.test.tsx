@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CanvasPage } from './CanvasPage'
 import type { EditorPage, Selection, Tool } from '../types'
 
-const scene = vi.hoisted(() => ({ stage: {} as Record<string, any>, rectangles: [] as Record<string, any>[], transformers: [] as Record<string, any>[] }))
+const scene = vi.hoisted(() => ({ stage: {} as Record<string, any>, rectangles: [] as Record<string, any>[], groups: [] as Record<string, any>[], transformers: [] as Record<string, any>[] }))
 vi.mock('react-konva', () => ({
   Stage: (props: any) => { scene.stage = props; return <div>{props.children}</div> },
   Layer: (props: any) => <div>{props.children}</div>,
-  Group: (props: any) => <div>{props.children}</div>,
+  Group: (props: any) => { scene.groups.push(props); return <div>{props.children}</div> },
   Rect: (props: any) => { scene.rectangles.push(props); return null },
   Transformer: (props: any) => { scene.transformers.push(props); return null },
   Text: (props: any) => <span>{props.text}</span>,
@@ -30,10 +30,20 @@ function pointer(handler: string, x: number, y: number) {
   const stage = { getPointerPosition: () => ({ x: x * 2, y: y * 2 }), getStage() { return this } }
   act(() => scene.stage[handler]({ target: stage, evt: { buttons: 1 } }))
 }
-beforeEach(() => { scene.rectangles = []; scene.transformers = []; vi.clearAllMocks() })
+beforeEach(() => { scene.rectangles = []; scene.groups = []; scene.transformers = []; vi.clearAllMocks() })
 afterEach(cleanup)
 
 describe('text box canvas interactions', () => {
+  it('allows tall text above the box while preserving its bottom edge and selection bounds', () => {
+    mount('select')
+    expect(scene.groups.find((group) => group.clipWidth === 150)).toMatchObject({
+      x: 50, y: 50, clipX: 0, clipY: -20, clipWidth: 150, clipHeight: 100,
+    })
+    expect(scene.rectangles.find((rect) => rect.onClick)).toMatchObject({
+      x: 50, y: 50, width: 150, height: 80,
+    })
+  })
+
   it('keeps empty boxes discoverable after their blank preview compiles', () => {
     mount('select')
     expect(screen.getByText('Click to edit text')).toBeInTheDocument()

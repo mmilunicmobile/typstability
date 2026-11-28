@@ -201,9 +201,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-bo
 .inspector-header span { color: var(--muted); font-size: 11px; line-height: 1.5; }
 .inspector-header .icon-button { color: var(--muted); }
 .typst-settings-row { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; min-width: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); }
-.typst-inset-control, .typst-fill-control { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; white-space: nowrap; }
-.typst-inset-control { flex: 0 0 auto; }
-.typst-inset-control input { width: 52px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); text-align: right; }
+.typst-fill-control { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; white-space: nowrap; }
 .typst-fill-control { flex: 1; min-width: 0; }
 .typst-fill-input { flex: 1; min-width: 0; width: 100%; height: 28px; padding: 0 7px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); font: 11px ui-monospace, monospace; }
 .image-crop-editor { flex: 1; min-height: 0; overflow: auto; padding: 16px; }
