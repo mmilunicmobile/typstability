@@ -37,7 +37,7 @@ describe('text box canvas interactions', () => {
   it('allows tall text above the box while preserving its bottom edge and selection bounds', () => {
     mount('select')
     expect(scene.groups.find((group) => group.clipWidth === 150)).toMatchObject({
-      x: 50, y: 50, clipX: 0, clipY: -20, clipWidth: 150, clipHeight: 100,
+      x: 50, y: 50, clipX: 0, clipY: -18, clipWidth: 150, clipHeight: 98,
     })
     expect(scene.rectangles.find((rect) => rect.onClick)).toMatchObject({
       x: 50, y: 50, width: 150, height: 80,

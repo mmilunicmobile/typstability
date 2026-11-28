@@ -29,6 +29,7 @@ function validElement(value: unknown): value is SavedElement {
   if (!['typst', 'image'].includes(item.kind)
     || !['x', 'y', 'width', 'height'].every((key) => typeof item[key] === 'number' && Number.isFinite(item[key]))) return false
   return item.kind === 'typst' ? typeof item.source === 'string'
+    && (item.paddingVersion === undefined || item.paddingVersion === 1)
     && (item.topInset === undefined || (typeof item.topInset === 'number' && Number.isFinite(item.topInset) && item.topInset >= 0))
     && (item.pageFill === undefined || typeof item.pageFill === 'string')
     : typeof item.dataUrl === 'string' && ['image/png', 'image/jpeg'].includes(String(item.mime))
@@ -257,7 +258,7 @@ function saveManifest(output: PDFDocument, document: EditorDocument) {
       if (element.kind !== 'typst') return element
       return { id: element.id, kind: element.kind, x: element.x, y: element.y,
         width: element.width, height: element.height, source: element.source,
-        topInset: element.topInset, pageFill: element.pageFill }
+        topInset: element.topInset, paddingVersion: element.paddingVersion, pageFill: element.pageFill }
     })),
   }
   const encoded = new TextEncoder().encode(JSON.stringify(manifest))

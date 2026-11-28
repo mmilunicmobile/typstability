@@ -29,8 +29,8 @@ function array(value: unknown): unknown[] {
 }
 function editableElement(element: PageElement) {
   if (element.kind !== 'typst') return element
-  const { id, kind, x, y, width, height, source, topInset, pageFill } = element
-  return { id, kind, x, y, width, height, source, topInset, pageFill }
+  const { id, kind, x, y, width, height, source, topInset, paddingVersion, pageFill } = element
+  return { id, kind, x, y, width, height, source, topInset, paddingVersion, pageFill }
 }
 export function serializeProject(document: EditorDocument): string {
   return JSON.stringify({ format: FORMAT, version: 1, document: {
@@ -70,11 +70,14 @@ export function parseProject(text: string): EditorDocument {
         }
         const box = { id: elementId, x: number(e.x), y: number(e.y), width: number(e.width, true), height: number(e.height, true) }
         if (e.kind === 'typst') {
+          const paddingVersion = e.paddingVersion === undefined ? undefined : number(e.paddingVersion)
+          if (paddingVersion !== undefined && paddingVersion !== 1) throw new Error('Unsupported text box padding version.')
           const topInset = e.topInset === undefined ? undefined : number(e.topInset)
           if (topInset !== undefined && topInset < 0) throw new Error('Invalid Typst top inset.')
           const pageFill = e.pageFill === undefined ? undefined : string(e.pageFill)
           return { ...box, kind: 'typst', source: string(e.source),
             ...(topInset === undefined ? {} : { topInset }),
+            ...(paddingVersion === undefined ? {} : { paddingVersion }),
             ...(pageFill === undefined ? {} : { pageFill }) }
         }
         if (e.kind === 'image') {

@@ -25,6 +25,8 @@ export type TypstElement = {
   source: string
   /** Legacy project metadata; ignored by rendering. */
   topInset?: number
+  /** Source already compensates for the built-in top padding. */
+  paddingVersion?: number
   pageFill?: string
   previewSvg?: string
   previewSource?: string

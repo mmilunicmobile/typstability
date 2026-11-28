@@ -4,6 +4,7 @@ import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, de
 import * as pdfjs from 'pdfjs-dist'
 import type { EditorDocument } from '../types'
 import { exportPdf, readPdf } from './pdf'
+import { migrateTextBoxPadding } from './text-box-padding'
 
 // CI runs on Node 22, which lacks Promise.try used by the standard PDF.js build.
 vi.mock('pdfjs-dist', () => import('pdfjs-dist/legacy/build/pdf.mjs'))
@@ -11,7 +12,7 @@ vi.mock('pdfjs-dist', () => import('pdfjs-dist/legacy/build/pdf.mjs'))
 vi.mock('../typst/client', () => ({
   compileTypstPdf: async (_source: string, width: number, height: number) => {
     const pdf = await PDFDocument.create()
-    pdf.addPage([width, height + 20]).drawText('Typeset', { x: 4, y: height - 16 })
+    pdf.addPage([width, height + 18]).drawText('Typeset', { x: 4, y: height - 16 })
     return pdf.save()
   },
 }))
@@ -67,7 +68,7 @@ describe('editable PDF round trip', () => {
     expect(exported.getPage(0).node.Annots()?.size()).toBe(3)
     const firstAnnotation = exported.context.lookup(exported.getPage(0).node.Annots()!.get(0), PDFDict)
     expect(firstAnnotation.lookup(PDFName.of('AP'), PDFDict).get(PDFName.of('N'))).toBeTruthy()
-    expect(firstAnnotation.lookup(PDFName.of('Rect'), PDFArray).asArray().map((value) => Number(value.toString()))).toEqual([24, 702, 154, 782])
+    expect(firstAnnotation.lookup(PDFName.of('Rect'), PDFArray).asArray().map((value) => Number(value.toString()))).toEqual([24, 702, 154, 780])
     expect(firstAnnotation.lookup(PDFName.of('NM'), PDFHexString).decodeText()).toBe('Typstability:type-1')
     const imageAnnotation = exported.context.lookup(exported.getPage(0).node.Annots()!.get(1), PDFDict)
     const imageAppearance = exported.context.lookup(imageAnnotation.lookup(PDFName.of('AP'), PDFDict).get(PDFName.of('N')))
@@ -96,5 +97,10 @@ describe('editable PDF round trip', () => {
     const editedPdf = await readPdf(asFile(await exportPdf(edited)))
     expect(editedPdf.pages[0].elements).toHaveLength(2)
     expect(editedPdf.pages[0].elements.find((element) => element.kind === 'typst')).toMatchObject({ source: 'Changed' })
+
+    const migrated = migrateTextBoxPadding(original)
+    const migratedPdf = migrateTextBoxPadding(await readPdf(asFile(await exportPdf(migrated))))
+    expect(migratedPdf.pages[0].elements.find((element) => element.kind === 'typst'))
+      .toMatchObject({ source: '#v(4pt, weak: false)\n#text(fill: brand)[Hello]', paddingVersion: 1 })
   })
 })
