@@ -3,6 +3,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist'
 import type { EditorPage, ImageElement, TypstElement } from '../types'
 import { renderPdfPage } from '../lib/pdf'
 import { TYPST_TOP_HEADROOM } from '../typst/source'
+import { useNearViewport } from '../lib/use-near-viewport'
 import { imageCropStyle } from '../lib/image-crop'
 
 const THUMBNAIL_WIDTH = 100
@@ -37,25 +38,34 @@ function ThumbnailObject({ element, page }: { element: ImageElement | TypstEleme
 
 export function PageThumbnail({ page, pdf }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const raster = useRef<{ canvas: HTMLCanvasElement; pdf: PDFDocumentProxy; index: number; scale: number; ratio: number } | null>(null)
+  const { ref, near } = useNearViewport<HTMLSpanElement>()
   const scale = THUMBNAIL_WIDTH / page.width
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || !pdf || page.sourceIndex === null) return
+    if (!near || !canvas || !pdf || page.sourceIndex === null) return
+    const ratio = window.devicePixelRatio || 1
+    const previous = raster.current
+    if (previous?.canvas === canvas && previous.pdf === pdf && previous.index === page.sourceIndex && previous.scale === scale && previous.ratio === ratio) return
     const controller = new AbortController()
-    void renderPdfPage(pdf, page.sourceIndex + 1, canvas, scale, controller.signal).catch(() => undefined)
+    const index = page.sourceIndex
+    void renderPdfPage(pdf, index + 1, canvas, scale, controller.signal).then(() => {
+      if (!controller.signal.aborted) raster.current = { canvas, pdf, index, scale, ratio }
+    }).catch(() => undefined)
     return () => controller.abort()
-  }, [page.sourceIndex, pdf, scale])
+  }, [near, page.sourceIndex, pdf, scale])
 
   return (
     <span
+      ref={ref}
       className="thumbnail-paper"
       style={{ width: '100%', aspectRatio: `${page.width} / ${page.height}` }}
       aria-hidden="true"
     >
       {page.sourceIndex === null ? <span className="thumbnail-blank" /> : <canvas ref={canvasRef} />}
       <span className="thumbnail-overlays">
-        {page.elements.map((element) => element.kind === 'stroke' ? (
+        {near && page.elements.map((element) => element.kind === 'stroke' ? (
           <svg key={element.id} viewBox={`0 0 ${page.width} ${page.height}`} preserveAspectRatio="none" aria-hidden="true">
             {element.points.length === 1 ? (
               <circle cx={element.points[0].x} cy={element.points[0].y} r={element.radius} fill={element.color} />
