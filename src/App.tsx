@@ -23,6 +23,7 @@ import { useProjects } from './lib/use-projects'
 import { downloadProject, parseProject } from './lib/project-file'
 import { ProjectLibrary } from './components/ProjectLibrary'
 import { compileTypstSvg } from './typst/client'
+import { migrateTextBoxPadding, TEXT_BOX_PADDING_VERSION } from './lib/text-box-padding'
 import { TYPST_TOP_HEADROOM } from './typst/source'
 import { strokeTouchesPoint } from './lib/geometry'
 import { reorderPages } from './lib/pages'
@@ -92,7 +93,8 @@ function App() {
   const draggingPageIdRef = useRef<string | null>(null)
   const documentEpochRef = useRef(0)
 
-  const loadDocument = useCallback((next: EditorDocument) => {
+  const loadDocument = useCallback((incoming: EditorDocument) => {
+    const next = migrateTextBoxPadding(incoming)
     generation.current += 1
     documentEpochRef.current += 1
     backgroundPreviewRequests.current.clear()
@@ -329,7 +331,7 @@ function App() {
     if (!file) return
     setReadingFile(true)
     try {
-      const next = parseProject(await file.text())
+      const next = migrateTextBoxPadding(parseProject(await file.text()))
       if (next.originalPdf) {
         const pdf = await createPdfProxy(next.originalPdf)
         try {
@@ -405,6 +407,7 @@ function App() {
     const element: TypstElement = {
       id: uid(),
       kind: 'typst',
+      paddingVersion: TEXT_BOX_PADDING_VERSION,
       ...box,
       source: '',
     }

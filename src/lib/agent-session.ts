@@ -1,4 +1,5 @@
 import type { EditorDocument, EditorPage, PageElement, TypstElement } from '../types'
+import { TEXT_BOX_PADDING_VERSION } from './text-box-padding'
 import { LETTER_PAGE, uid } from '../types'
 
 /** Agent snapshots deliberately omit binary assets and generated preview caches. */
@@ -72,7 +73,7 @@ export function applyAgentEdits(document: EditorDocument, operations: unknown): 
         const page = pageFor(next, op.pageId)
         page.elements.push({ id: uid(), kind: 'typst', x: number(op.x, 'x'), y: number(op.y, 'y'),
           width: number(op.width, 'width', true), height: number(op.height, 'height', true),
-          source: '', ...textProperties(op) })
+          source: '', paddingVersion: TEXT_BOX_PADDING_VERSION, ...textProperties(op) })
         break
       }
       case 'update_element': {
