@@ -34,6 +34,57 @@ it('allows manual overflow, then fits on the next drag and restores the preferen
   expect(disconnect).toHaveBeenCalled()
 })
 
+it('keeps the same point on a later page visible when the inspector opens, resizes and closes', () => {
+  let resized!: () => void
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { resized = callback }
+    observe() {}
+    disconnect() {}
+  })
+  let width = 900
+  const viewport = document.createElement('main')
+  viewport.style.scrollBehavior = 'smooth'
+  viewport.getBoundingClientRect = () => ({ width, top: 100 }) as DOMRect
+  Object.defineProperties(viewport, {
+    clientWidth: { get: () => width },
+    clientHeight: { value: 600 },
+  })
+  const pages = Array.from({ length: 5 }, () => {
+    const page = document.createElement('section')
+    page.className = 'page-shell'
+    viewport.append(page)
+    return page
+  })
+  const ref = { current: viewport }
+  const hook = renderHook(() => {
+    const result = useViewportZoom(ref, 612, true)
+    // Model the page layout committed by CanvasPage, including fixed margins.
+    pages.forEach((page, index) => {
+      page.getBoundingClientRect = () => {
+        const top = 100 + 36 + index * (792 * result[0] + 80) - viewport.scrollTop
+        return { top, bottom: top + 792 * result[0] } as DOMRect
+      }
+    })
+    return result
+  })
+  const thirdPagePoint = 180
+  viewport.scrollTop = 36 + 2 * (792 * 0.9 + 80) + thirdPagePoint * 0.9
+  const pointY = () => pages[2].getBoundingClientRect().top + thirdPagePoint * hook.result.current[0]
+  expect(pointY()).toBeCloseTo(100)
+
+  for (const nextWidth of [540, 420, 900]) {
+    act(() => { width = nextWidth; resized() })
+    expect(hook.result.current[0]).toBeCloseTo(Math.min(0.9, (width - 48) / 612))
+    expect(pointY()).toBeCloseTo(100)
+    expect(viewport.style.scrollBehavior).toBe('smooth')
+  }
+
+  // Focusing another box without a width change must leave scrolling alone.
+  const scrollTop = viewport.scrollTop
+  act(() => resized())
+  expect(viewport.scrollTop).toBe(scrollTop)
+})
+
 describe('workspace lifecycle', () => {
   it('observes after opening a project and refits for wider pages', () => {
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} })
