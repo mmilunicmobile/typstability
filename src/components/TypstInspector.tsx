@@ -4,7 +4,6 @@ import { Braces, SlidersHorizontal, Trash2, X } from 'lucide-react'
 import type { TypstElement } from '../types'
 import { TypstCodeEditor, type EditorSessions } from './TypstCodeEditor'
 import { Popover } from './Popover'
-import { DEFAULT_TYPST_TOP_INSET } from '../typst/source'
 
 type Props = {
   element: TypstElement
@@ -12,7 +11,6 @@ type Props = {
   documentKey: string
   sessions: EditorSessions
   onSourceChange: (source: string) => void
-  onTopInsetChange: (topInset: number) => void
   onPageFillChange: (pageFill: string) => void
   onDocumentStyles: () => void
   onDelete: () => void
@@ -20,7 +18,7 @@ type Props = {
   focusRequest?: number
 }
 
-export function TypstInspector({ element, prelude = '', documentKey, sessions, onSourceChange, onTopInsetChange, onPageFillChange, onDocumentStyles, onDelete, onClose, focusRequest }: Props) {
+export function TypstInspector({ element, prelude = '', documentKey, sessions, onSourceChange, onPageFillChange, onDocumentStyles, onDelete, onClose, focusRequest }: Props) {
   return (
     <InspectorPanel label="Text box editor">
       <TypstCodeEditor
@@ -31,20 +29,12 @@ export function TypstInspector({ element, prelude = '', documentKey, sessions, o
         title="Text box"
         value={element.source}
         error={element.error}
-        languageContext={{ prelude, width: element.width, height: element.height, topInset: element.topInset, pageFill: element.pageFill }}
+        languageContext={{ prelude, width: element.width, height: element.height, pageFill: element.pageFill }}
         onChange={onSourceChange}
         placeholder="Write text or Typst markup…"
         focusRequest={focusRequest}
         actions={<>
           <Popover label="Box options" icon={<SlidersHorizontal size={15} />}>
-            <label className="popover-field" title="Padding above the first line. Increase it if tall fractions or accents are clipped.">Top inset
-              <span className="style-number-input"><input type="number" min="0" max="200" step="1" aria-label="Top inset"
-                value={element.topInset ?? DEFAULT_TYPST_TOP_INSET}
-                onChange={(event) => {
-                  const value = Number(event.target.value)
-                  if (Number.isFinite(value)) onTopInsetChange(Math.min(200, Math.max(0, value)))
-                }} /> pt</span>
-            </label>
             <label className="popover-field">Fill (Typst)
               <input className="typst-fill-input" type="text" value={element.pageFill ?? ''} placeholder="Inherit"
                 spellCheck={false} onChange={(event) => onPageFillChange(event.target.value)} />

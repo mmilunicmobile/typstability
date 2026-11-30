@@ -168,7 +168,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-bo
 .page-thumbnail:hover .thumbnail-delete, .page-thumbnail:focus-within .thumbnail-delete { opacity: 1; }
 .add-page-button { display: flex; justify-content: center; align-items: center; gap: 5px; width: 100%; padding: 9px 3px; border: 1px dashed var(--line-strong); border-radius: 7px; color: var(--muted); background: none; font-size: 10px; }
 .add-page-button:hover { color: var(--accent); border-color: var(--accent-border); background: var(--accent-soft); }
-.document-scroll { min-width: 0; flex: 1; overflow: auto; scrollbar-gutter: stable; scroll-behavior: smooth; background: var(--workspace); }
+.document-scroll { min-width: 0; flex: 1; overflow: auto; overflow-anchor: none; scrollbar-gutter: stable; scroll-behavior: smooth; background: var(--workspace); }
 
 .page-positioner { width: max-content; margin: 36px auto 44px; }
 .page-positioner.is-image-drop-target .page-shell { outline: 3px solid var(--accent); outline-offset: 5px; }
@@ -378,5 +378,3 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent-bo
 .document-style-controls { display: flex; flex: 0 0 auto; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 42px; padding: 6px 8px 6px 14px; border-top: 1px solid var(--line); color: var(--muted); font-size: 11px; }
 .document-style-controls label { display: flex; align-items: center; gap: 6px; }
 .document-style-controls .style-number-input input { width: 48px; }
-.style-apply { margin-left: auto; padding: 4px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font-size: 11px; white-space: nowrap; }
-.style-apply:hover { background: var(--surface-hover); }

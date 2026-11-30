@@ -5,14 +5,14 @@ import pdfWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { EditorDocument, EditorPage, ImageElement, PageElement, StrokeElement, TypstElement } from '../types'
 import { uid } from '../types'
 import { compileTypstPdf } from '../typst/client'
-import { DEFAULT_TYPST_TOP_INSET } from '../typst/source'
+import { TYPST_TOP_HEADROOM } from '../typst/source'
 import { imageSourceBox, isValidImageCrop } from './image-crop'
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorker
 
 const appKey = PDFName.of('Typstability')
 const annotationPrefix = 'Typstability:'
-type SavedElement = ImageElement | StrokeElement | Omit<TypstElement, 'previewSvg' | 'previewSource' | 'previewWidth' | 'previewHeight' | 'previewPrelude' | 'previewTopInset' | 'previewPageFill' | 'error'>
+type SavedElement = ImageElement | StrokeElement | Omit<TypstElement, 'previewSvg' | 'previewSource' | 'previewWidth' | 'previewHeight' | 'previewPrelude' | 'previewHeadroom' | 'previewPageFill' | 'error'>
 type Manifest = { version: 1; prelude: string; defaultTopInset?: number; pages: SavedElement[][] }
 
 function validElement(value: unknown): value is SavedElement {
@@ -29,6 +29,7 @@ function validElement(value: unknown): value is SavedElement {
   if (!['typst', 'image'].includes(item.kind)
     || !['x', 'y', 'width', 'height'].every((key) => typeof item[key] === 'number' && Number.isFinite(item[key]))) return false
   return item.kind === 'typst' ? typeof item.source === 'string'
+    && (item.paddingVersion === undefined || item.paddingVersion === 1)
     && (item.topInset === undefined || (typeof item.topInset === 'number' && Number.isFinite(item.topInset) && item.topInset >= 0))
     && (item.pageFill === undefined || typeof item.pageFill === 'string')
     : typeof item.dataUrl === 'string' && ['image/png', 'image/jpeg'].includes(String(item.mime))
@@ -215,12 +216,12 @@ async function addElementAnnotation(
   let bounds: { x: number; y: number; width: number; height: number }
   let appearanceRef
   if (element.kind === 'typst') {
-    bounds = element
+    bounds = { ...element, y: element.y - TYPST_TOP_HEADROOM, height: element.height + TYPST_TOP_HEADROOM }
     const fragment = await compileTypstPdf(element.source, element.width, element.height, prelude,
-      element.topInset ?? DEFAULT_TYPST_TOP_INSET, element.pageFill ?? '')
+      element.pageFill ?? '')
     const [embedded] = await output.embedPdf(fragment, [0])
-    appearanceRef = appearance(output, element.width, element.height,
-      `q ${element.width / embedded.width} 0 0 ${element.height / embedded.height} 0 0 cm /Artwork Do Q`,
+    appearanceRef = appearance(output, bounds.width, bounds.height,
+      `q ${bounds.width / embedded.width} 0 0 ${bounds.height / embedded.height} 0 0 cm /Artwork Do Q`,
       { XObject: { Artwork: embedded.ref } })
   } else if (element.kind === 'image') {
     bounds = element
@@ -257,7 +258,7 @@ function saveManifest(output: PDFDocument, document: EditorDocument) {
       if (element.kind !== 'typst') return element
       return { id: element.id, kind: element.kind, x: element.x, y: element.y,
         width: element.width, height: element.height, source: element.source,
-        topInset: element.topInset, pageFill: element.pageFill }
+        topInset: element.topInset, paddingVersion: element.paddingVersion, pageFill: element.pageFill }
     })),
   }
   const encoded = new TextEncoder().encode(JSON.stringify(manifest))

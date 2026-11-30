@@ -24,7 +24,6 @@ type LanguageContext = {
   prelude?: string
   width?: number
   height?: number
-  topInset?: number
   pageFill?: string
 }
 
@@ -32,7 +31,7 @@ function languageDocument(value: string, context: LanguageContext | undefined): 
   const section = context?.section ?? 'source'
   return {
     section,
-    wrapped: mapSource(section === 'source' ? value : '', section === 'prelude' ? value : context?.prelude ?? '', context?.width ?? 240, context?.height ?? 120, context?.topInset, context?.pageFill),
+    wrapped: mapSource(section === 'source' ? value : '', section === 'prelude' ? value : context?.prelude ?? '', context?.width ?? 240, context?.height ?? 120, context?.pageFill),
   }
 }
 

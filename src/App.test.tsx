@@ -184,22 +184,17 @@ describe('zoom controls', () => {
   })
 })
 
-describe('Typst top inset', () => {
-  it('can be changed for a selected box and triggers a new preview', async () => {
+describe('Typst box settings', () => {
+  it('uses automatic headroom and recompiles when fill changes', async () => {
     render(<App />)
     await createBlankProject()
     fireEvent.click(screen.getByRole('button', { name: 'Add test Typst box' }))
     expect(screen.getByRole('textbox', { name: 'Text & Typst source' })).toHaveFocus()
-    const inset = boxOption('Top inset')
-    expect(inset).toHaveValue(4)
-    fireEvent.change(inset, { target: { value: '12' } })
-    expect(inset).toHaveValue(12)
-    await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '', 12, ''))
-    fireEvent.change(screen.getByLabelText('Fill (Typst)'), { target: { value: 'rgb("#f5f0e6")' } })
-    await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '', 12, 'rgb("#f5f0e6")'))
+    expect(screen.queryByRole('spinbutton', { name: 'Top inset' })).not.toBeInTheDocument()
+    fireEvent.change(boxOption('Fill (Typst)'), { target: { value: 'none' } })
+    await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '', 'none', expect.anything()))
   })
 })
-
 
 describe('alignment preferences', () => {
   it('toggles grid and snapping independently and remembers the settings', async () => {
@@ -240,7 +235,7 @@ describe('keyboard nudging', () => {
     fireEvent.click(screen.getByTitle('Undo'))
     expect(position()).toMatchObject({ x: 11, y: 10 })
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Project name' }), { key: 'ArrowLeft' })
-    fireEvent.keyDown(boxOption('Top inset'), { key: 'ArrowDown' })
+    fireEvent.keyDown(boxOption('Fill (Typst)'), { key: 'ArrowDown' })
     fireEvent.keyDown(window, { key: 'ArrowRight', ctrlKey: true })
     expect(position()).toMatchObject({ x: 11, y: 10 })
   })
@@ -258,7 +253,7 @@ describe('keyboard nudging', () => {
 })
 
 describe('document styles', () => {
-  it('offers global font sizing and padding from the toolbar and a text box', async () => {
+  it('offers global font sizing from the toolbar and a text box', async () => {
     render(<App />)
     await createBlankProject()
     fireEvent.click(screen.getByRole('button', { name: 'Add test Typst box' }))
@@ -267,18 +262,12 @@ describe('document styles', () => {
     const fontSize = screen.getByRole('spinbutton', { name: /Font size for all text boxes/ })
     fireEvent.change(fontSize, { target: { value: '10' } })
     expect(fontSize).toHaveValue(10)
-    await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '#set text(size: 10pt)', 4, ''))
-    fireEvent.change(screen.getByRole('spinbutton', { name: /Top padding for new text boxes/ }), { target: { value: '9' } })
-    fireEvent.click(screen.getByRole('button', { name: /Apply padding to all existing text boxes/ }))
+    await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '#set text(size: 10pt)', '', expect.anything()))
+    expect(screen.queryByRole('spinbutton', { name: /Top padding/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Close document styles' }))
-    expect(boxOption('Top inset')).toHaveValue(9)
-    fireEvent.click(screen.getByTitle('Undo'))
-    expect(screen.getByRole('spinbutton', { name: 'Top inset' })).toHaveValue(4)
-    fireEvent.click(screen.getByRole('button', { name: 'Add test Typst box' }))
-    expect(boxOption('Top inset')).toHaveValue(9)
+    expect(screen.queryByRole('spinbutton', { name: 'Top inset' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Document styles' }))
     expect(screen.getByRole('spinbutton', { name: /Font size for all text boxes/ })).toHaveValue(10)
-    await waitFor(() => expect([...records.values()][0]?.document.defaultTopInset).toBe(9))
   })
 })
 

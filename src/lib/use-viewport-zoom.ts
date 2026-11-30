@@ -9,6 +9,33 @@ export const FIT_SETTLE_MS = 150
 export const PREVIEW_PROPERTY = '--fit-preview'
 
 type ZoomState = { zoom: number; preferred: number }
+// A point on the topmost visible page, as a fraction of that page's height.
+type ScrollAnchor = { page: HTMLElement; fraction: number; viewportY: number }
+
+function captureAnchor(viewport: HTMLElement | null): ScrollAnchor | null {
+  if (!viewport) return null
+  const viewportTop = viewport.getBoundingClientRect().top
+  for (const page of viewport.querySelectorAll<HTMLElement>('.page-shell')) {
+    const bounds = page.getBoundingClientRect()
+    if (bounds.bottom <= viewportTop || bounds.top >= viewportTop + viewport.clientHeight) continue
+    const clientY = Math.max(viewportTop, bounds.top)
+    const height = bounds.bottom - bounds.top
+    return { page, fraction: height > 0 ? (clientY - bounds.top) / height : 0, viewportY: clientY - viewportTop }
+  }
+  return null
+}
+
+// Page heights above the visible page change too. Restore a point on the page
+// itself rather than scaling scrollTop (which also includes fixed margins).
+function restoreAnchor(viewport: HTMLElement | null, anchor: ScrollAnchor | null) {
+  if (!viewport || !anchor || !viewport.contains(anchor.page)) return
+  const viewportTop = viewport.getBoundingClientRect().top
+  const bounds = anchor.page.getBoundingClientRect()
+  const behavior = viewport.style.scrollBehavior
+  viewport.style.scrollBehavior = 'auto'
+  viewport.scrollTop += bounds.top + anchor.fraction * (bounds.bottom - bounds.top) - viewportTop - anchor.viewportY
+  viewport.style.scrollBehavior = behavior
+}
 
 // Manual zoom is allowed to overflow. Only a new viewport size (for example,
 // dragging the sidebar) reapplies fitting, capped by the user's preferred zoom.
@@ -18,6 +45,7 @@ export function useViewportZoom(viewportRef: RefObject<HTMLElement | null>, page
   const latest = useRef(state)
   const target = useRef(state)
   const pending = useRef<number | undefined>(undefined)
+  const pendingAnchor = useRef<ScrollAnchor | null>(null)
 
   const clearPreview = useCallback(() => {
     window.clearTimeout(pending.current)
@@ -26,21 +54,30 @@ export function useViewportZoom(viewportRef: RefObject<HTMLElement | null>, page
     contentRef?.current?.style.removeProperty(PREVIEW_PROPERTY)
   }, [contentRef])
 
-  // The new zoom is painted in this commit, so the CSS preview can go.
+  // The new zoom is painted in this commit, so the CSS preview can go (or be
+  // rescaled relative to it, if another change is already pending).
   useLayoutEffect(() => {
     latest.current = state
-    if (pending.current !== undefined) return
-    target.current = state
-    contentRef?.current?.style.removeProperty(PREVIEW_PROPERTY)
-  }, [state, contentRef])
+    const content = contentRef?.current
+    if (pending.current === undefined) {
+      target.current = state
+      content?.style.removeProperty(PREVIEW_PROPERTY)
+    } else content?.style.setProperty(PREVIEW_PROPERTY, String(target.current.zoom / state.zoom))
+    const anchor = pendingAnchor.current
+    pendingAnchor.current = null
+    restoreAnchor(viewportRef.current, anchor)
+  }, [state, contentRef, viewportRef])
 
   const commit = useCallback(() => {
     pending.current = undefined
     if (target.current.zoom === latest.current.zoom) {
       latest.current = target.current
       clearPreview()
-    } else setState(target.current)
-  }, [clearPreview])
+    } else {
+      pendingAnchor.current = captureAnchor(viewportRef.current)
+      setState(target.current)
+    }
+  }, [clearPreview, viewportRef])
 
   // Show the target zoom immediately and commit it once changes settle.
   // Returns false when there is no content to scale.
@@ -82,9 +119,12 @@ export function useViewportZoom(viewportRef: RefObject<HTMLElement | null>, page
       if (outerWidth <= 0 || outerWidth === previousWidth) return
       const initial = previousWidth < 0
       previousWidth = outerWidth
-      const { preferred } = target.current
+      const { preferred, zoom: shown } = target.current
       const next = { zoom: Math.min(preferred, Math.max(1, viewport.clientWidth - 48) / pageWidth), preferred }
-      if (initial || !preview(next)) {
+      if (!initial && next.zoom === shown) return
+      const anchor = initial ? null : captureAnchor(viewport)
+      if (!initial && preview(next)) restoreAnchor(viewport, anchor)
+      else {
         target.current = next
         commit()
       }
@@ -95,6 +135,7 @@ export function useViewportZoom(viewportRef: RefObject<HTMLElement | null>, page
     return () => {
       observer.disconnect()
       clearPreview()
+      pendingAnchor.current = null
     }
   }, [enabled, pageWidth, viewportRef, preview, commit, clearPreview])
 

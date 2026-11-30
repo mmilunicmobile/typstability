@@ -1,6 +1,6 @@
 import type { EditorDocument, EditorPage, PageElement, TypstElement } from '../types'
+import { TEXT_BOX_PADDING_VERSION } from './text-box-padding'
 import { LETTER_PAGE, uid } from '../types'
-import { DEFAULT_TYPST_TOP_INSET } from '../typst/source'
 
 /** Agent snapshots deliberately omit binary assets and generated preview caches. */
 export function agentDocument(document: EditorDocument) {
@@ -15,7 +15,7 @@ export function agentDocument(document: EditorDocument) {
         const { id, kind, x, y, width, height } = element
         if (element.kind === 'image') return { id, kind, x, y, width, height, mime: element.mime }
         return { id, kind, x, y, width, height, source: element.source,
-          topInset: element.topInset ?? DEFAULT_TYPST_TOP_INSET, pageFill: element.pageFill ?? '' }
+          pageFill: element.pageFill ?? '' }
       }),
     })),
   }
@@ -48,13 +48,9 @@ function geometry(input: Record<string, unknown>) {
   return box
 }
 function textProperties(input: Record<string, unknown>) {
-  const result: Partial<Pick<TypstElement, 'source' | 'topInset' | 'pageFill'>> = {}
+  const result: Partial<Pick<TypstElement, 'source' | 'pageFill'>> = {}
   if (input.source !== undefined) result.source = text(input.source, 'source')
   if (input.pageFill !== undefined) result.pageFill = text(input.pageFill, 'pageFill')
-  if (input.topInset !== undefined) {
-    result.topInset = number(input.topInset, 'topInset')
-    if (result.topInset < 0 || result.topInset > 200) throw new Error('topInset must be between 0 and 200 pt.')
-  }
   return result
 }
 
@@ -77,7 +73,7 @@ export function applyAgentEdits(document: EditorDocument, operations: unknown): 
         const page = pageFor(next, op.pageId)
         page.elements.push({ id: uid(), kind: 'typst', x: number(op.x, 'x'), y: number(op.y, 'y'),
           width: number(op.width, 'width', true), height: number(op.height, 'height', true),
-          source: '', topInset: DEFAULT_TYPST_TOP_INSET, ...textProperties(op) })
+          source: '', paddingVersion: TEXT_BOX_PADDING_VERSION, ...textProperties(op) })
         break
       }
       case 'update_element': {
@@ -86,11 +82,11 @@ export function applyAgentEdits(document: EditorDocument, operations: unknown): 
         const element = page.elements[index]
         if (!element) throw new Error('Element not found. Read the session again for current IDs.')
         if (element.kind === 'stroke') throw new Error('Pen strokes can be deleted; this tool resizes text boxes and images.')
-        if (element.kind !== 'typst' && (op.source !== undefined || op.topInset !== undefined || op.pageFill !== undefined)) {
-          throw new Error('Only text boxes have source, topInset, and pageFill.')
+        if (element.kind !== 'typst' && (op.source !== undefined || op.pageFill !== undefined)) {
+          throw new Error('Only text boxes have source and pageFill.')
         }
         const changes = { ...geometry(op), ...(element.kind === 'typst' ? textProperties(op) : {}) }
-        if (!Object.keys(changes).length) throw new Error('Provide source, geometry, topInset, or pageFill to update.')
+        if (!Object.keys(changes).length) throw new Error('Provide source, geometry, or pageFill to update.')
         page.elements[index] = { ...element, ...changes } as PageElement
         break
       }
@@ -131,7 +127,7 @@ export function applyAgentEdits(document: EditorDocument, operations: unknown): 
 const stringSchema = { type: 'string' }
 const sizeSchema = { type: 'number', exclusiveMinimum: 0 }
 const boxProperties = { x: { type: 'number' }, y: { type: 'number' }, width: sizeSchema, height: sizeSchema }
-const sourceProperties = { source: stringSchema, topInset: { type: 'number', minimum: 0, maximum: 200 }, pageFill: stringSchema }
+const sourceProperties = { source: stringSchema, pageFill: stringSchema }
 function operation(action: string, properties: Record<string, unknown>, required: string[]) {
   return { type: 'object', properties: { action: { const: action }, ...properties }, required: ['action', ...required], additionalProperties: false }
 }

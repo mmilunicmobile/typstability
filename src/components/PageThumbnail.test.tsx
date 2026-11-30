@@ -27,6 +27,7 @@ describe('PageThumbnail', () => {
     expect(objects).toHaveLength(2)
     expect(objects[0]).toHaveStyle({ left: '10%', top: '10%', width: '50%', height: '30%' })
     expect(objects[0].querySelector('img')).toHaveAttribute('src', 'data:image/png;base64,AA==')
+    expect(objects[1]).toHaveStyle({ top: `${32 / 300 * 100}%`, height: `${118 / 300 * 100}%` })
     expect(objects[1].querySelector('img')?.getAttribute('src')).toContain('data:image/svg+xml')
     expect(container.querySelector('polyline')).toHaveAttribute('stroke', '#ff0000')
 

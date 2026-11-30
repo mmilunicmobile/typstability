@@ -17,6 +17,8 @@ import type {
 import { GRID_SPACING, snapBoxPosition, type AlignmentGuides } from '../lib/alignment'
 import { renderPdfPage } from '../lib/pdf'
 import { canCreateBox, minimumBoxDimension, MIN_BOX_SCREEN_PIXELS } from '../lib/boxes'
+import { TYPST_TOP_HEADROOM } from '../typst/source'
+import { useNearViewport } from '../lib/use-near-viewport'
 import { imageSourceBox } from '../lib/image-crop'
 
 function useImage(source?: string, isSvg = false) {
@@ -68,7 +70,7 @@ function CanvasObject({ element, zoom, page, snapEnabled, onGuides, interactive,
       transformerRef.current.nodes([shapeRef.current])
       transformerRef.current.getLayer()?.batchDraw()
     }
-  })
+  }, [selected, element.width, element.height])
 
   const normalizedElement = () => {
     const node = shapeRef.current
@@ -155,9 +157,9 @@ function CanvasObject({ element, zoom, page, snapEnabled, onGuides, interactive,
         x={element.x}
         y={element.y}
         clipX={0}
-        clipY={0}
+        clipY={element.kind === 'typst' ? -TYPST_TOP_HEADROOM : 0}
         clipWidth={element.width}
-        clipHeight={element.height}
+        clipHeight={element.height + (element.kind === 'typst' ? TYPST_TOP_HEADROOM : 0)}
         listening={false}
       >
         {element.kind === 'image' ? (
@@ -176,9 +178,9 @@ function CanvasObject({ element, zoom, page, snapEnabled, onGuides, interactive,
               <KonvaImage
                 image={image}
                 x={0}
-                y={0}
+                y={-TYPST_TOP_HEADROOM}
                 width={element.previewWidth ?? element.width}
-                height={element.previewHeight ?? element.height}
+                height={(element.previewHeight ?? element.height) + TYPST_TOP_HEADROOM}
                 listening={false}
               />
             ) : (
@@ -275,6 +277,8 @@ export function CanvasPage({
   onCreateTypst,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const raster = useRef<{ canvas: HTMLCanvasElement; pdf: PDFDocumentProxy; index: number; scale: number; ratio: number } | null>(null)
+  const { ref: shellRef, near, visible } = useNearViewport<HTMLElement>()
   const [guides, setGuides] = useState<AlignmentGuides>({})
   const [temporaryStroke, setTemporaryStroke] = useState<Point[]>([])
   const [temporaryBox, setTemporaryBox] = useState<BoxGesture | null>(null)
@@ -282,11 +286,17 @@ export function CanvasPage({
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || !pdf || page.sourceIndex === null) return
+    if (!near || !canvas || !pdf || page.sourceIndex === null) return
+    const ratio = window.devicePixelRatio || 1
+    const previous = raster.current
+    if (previous?.canvas === canvas && previous.pdf === pdf && previous.index === page.sourceIndex && previous.scale === zoom && previous.ratio === ratio) return
     const controller = new AbortController()
-    void renderPdfPage(pdf, page.sourceIndex + 1, canvas, zoom, controller.signal).catch(console.error)
+    const index = page.sourceIndex
+    void renderPdfPage(pdf, index + 1, canvas, zoom, controller.signal).then(() => {
+      if (!controller.signal.aborted) raster.current = { canvas, pdf, index, scale: zoom, ratio }
+    }).catch(console.error)
     return () => controller.abort()
-  }, [page.sourceIndex, pdf, zoom])
+  }, [near, page.sourceIndex, pdf, zoom])
 
   const flatTemporaryPoints = useMemo(
     () => temporaryStroke.flatMap((point) => [point.x, point.y]),
@@ -331,6 +341,7 @@ export function CanvasPage({
 
   return (
     <section
+      ref={shellRef}
       className={`page-shell ${drawingTool ? 'is-drawing' : ''}`}
       style={{ width: page.width * zoom, height: page.height * zoom }}
       onPointerDown={onActivate}
@@ -342,7 +353,7 @@ export function CanvasPage({
       ) : (
         <canvas ref={canvasRef} className="pdf-canvas" />
       )}
-      <Stage
+      {visible && (near || selection?.pageId === page.id || temporaryBox || temporaryStroke.length > 0) && <Stage
         className="overlay-stage"
         width={page.width * zoom}
         height={page.height * zoom}
@@ -459,7 +470,7 @@ export function CanvasPage({
             />
           )}
         </Layer>
-      </Stage>
+      </Stage>}
       <span className="page-number">{pageNumber}</span>
     </section>
   )

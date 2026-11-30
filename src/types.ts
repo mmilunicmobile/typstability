@@ -23,14 +23,17 @@ export type TypstElement = {
   width: number
   height: number
   source: string
+  /** Legacy project metadata; ignored by rendering. */
   topInset?: number
+  /** Source already compensates for the built-in top padding. */
+  paddingVersion?: number
   pageFill?: string
   previewSvg?: string
   previewSource?: string
   previewWidth?: number
   previewHeight?: number
   previewPrelude?: string
-  previewTopInset?: number
+  previewHeadroom?: number
   previewPageFill?: string
   error?: string
 }
@@ -56,6 +59,7 @@ export type EditorPage = {
 export type EditorDocument = {
   name: string
   prelude: string
+  /** Legacy project metadata; ignored by rendering. */
   defaultTopInset?: number
   originalPdf: Uint8Array | null
   pages: EditorPage[]
