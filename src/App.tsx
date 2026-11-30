@@ -86,6 +86,7 @@ function App() {
   const [notice, setNotice] = useState<string | null>(null)
   const openInputRef = useRef<HTMLInputElement>(null)
   const documentScrollRef = useRef<HTMLElement>(null)
+  const documentPagesRef = useRef<HTMLDivElement>(null)
   const projectInputRef = useRef<HTMLInputElement>(null)
   const [readingFile, setReadingFile] = useState(false)
   const [editorSessions] = useState<EditorSessions>(() => new Map())
@@ -123,8 +124,8 @@ function App() {
   const library = useProjects(document, loadDocument)
   const busy = library.busy || readingFile
   const widestPage = Math.max(0, ...document.pages.map((page) => page.width))
-  const [zoom, setZoom] = useViewportZoom(documentScrollRef, widestPage, !library.libraryOpen && document.pages.length > 0)
-  useTrackpadZoom(documentScrollRef, zoom, setZoom, !library.libraryOpen && document.pages.length > 0)
+  const { zoom, setZoom, previewZoom, displayedZoom } = useViewportZoom(documentScrollRef, widestPage, !library.libraryOpen && document.pages.length > 0, documentPagesRef)
+  useTrackpadZoom(documentScrollRef, displayedZoom, previewZoom, !library.libraryOpen && document.pages.length > 0)
 
   const activePage = document.pages.find((page) => page.id === activePageId) ?? document.pages[0]
   const selectedElement = useMemo(() => {
@@ -717,54 +718,56 @@ function App() {
           </>}
         </nav>
         <main ref={documentScrollRef} className={`document-scroll ${selectedTypst || selectedImage || preludeOpen ? 'with-inspector' : ''}`}>
-          {document.pages.map((page, index) => (
-            <div id={`page-${page.id}`} key={page.id} className={`page-positioner ${imageDropTarget === page.id ? 'is-image-drop-target' : ''}`}>
-              <CanvasPage
-                page={page}
-                pageNumber={index + 1}
-                pdf={pdfProxy}
-                zoom={zoom}
-                tool={tool}
-                selection={selection}
-                showGrid={alignment.showGrid}
-                snapEnabled={alignment.snapEnabled}
-                penColor={penColor}
-                penRadius={penRadius}
-                eraserRadius={eraserRadius}
-                onActivate={() => setActivePageId(page.id)}
-                onSelect={(elementId) => {
-                  setPreludeOpen(false)
-                  setSelection(elementId ? { pageId: page.id, elementId } : null)
-                  if (elementId) {
-                    setTool('select')
-                    setSourceFocusRequest((request) => request + 1)
-                  }
-                }}
-                onChangeElement={(element, record) => updateElement(page.id, element, record)}
-                onResizeEnd={(element) => {
-                  if (element.kind === 'typst') setFinalCompileRevision((revision) => revision + 1)
-                }}
-                onDropElement={(element, drop) => dropElement(page.id, element, drop)}
-                onDragPreview={setDragPreview}
-                onAddStroke={(points) => {
-                  if (!points.length) return
-                  updateDocument((current) => ({
-                    ...current,
-                    pages: current.pages.map((candidate) => candidate.id === page.id
-                      ? {
-                          ...candidate,
-                          elements: [...candidate.elements, {
-                            id: uid(), kind: 'stroke', points, color: penColor, radius: penRadius,
-                          }],
-                        }
-                      : candidate),
-                  }))
-                }}
-                onEraseAt={(point) => eraseAt(page.id, point)}
-                onCreateTypst={(box) => createTypst(page.id, box)}
-              />
-            </div>
-          ))}
+          <div className="document-pages" ref={documentPagesRef}>
+            {document.pages.map((page, index) => (
+              <div id={`page-${page.id}`} key={page.id} className={`page-positioner ${imageDropTarget === page.id ? 'is-image-drop-target' : ''}`}>
+                <CanvasPage
+                  page={page}
+                  pageNumber={index + 1}
+                  pdf={pdfProxy}
+                  zoom={zoom}
+                  tool={tool}
+                  selection={selection}
+                  showGrid={alignment.showGrid}
+                  snapEnabled={alignment.snapEnabled}
+                  penColor={penColor}
+                  penRadius={penRadius}
+                  eraserRadius={eraserRadius}
+                  onActivate={() => setActivePageId(page.id)}
+                  onSelect={(elementId) => {
+                    setPreludeOpen(false)
+                    setSelection(elementId ? { pageId: page.id, elementId } : null)
+                    if (elementId) {
+                      setTool('select')
+                      setSourceFocusRequest((request) => request + 1)
+                    }
+                  }}
+                  onChangeElement={(element, record) => updateElement(page.id, element, record)}
+                  onResizeEnd={(element) => {
+                    if (element.kind === 'typst') setFinalCompileRevision((revision) => revision + 1)
+                  }}
+                  onDropElement={(element, drop) => dropElement(page.id, element, drop)}
+                  onDragPreview={setDragPreview}
+                  onAddStroke={(points) => {
+                    if (!points.length) return
+                    updateDocument((current) => ({
+                      ...current,
+                      pages: current.pages.map((candidate) => candidate.id === page.id
+                        ? {
+                            ...candidate,
+                            elements: [...candidate.elements, {
+                              id: uid(), kind: 'stroke', points, color: penColor, radius: penRadius,
+                            }],
+                          }
+                        : candidate),
+                    }))
+                  }}
+                  onEraseAt={(point) => eraseAt(page.id, point)}
+                  onCreateTypst={(box) => createTypst(page.id, box)}
+                />
+              </div>
+            ))}
+          </div>
         </main>
         {!preludeOpen && selectedTypst && selection && (
           <TypstInspector
@@ -828,7 +831,7 @@ function App() {
       <footer className="editor-statusbar">
         <span className="page-count">Page {Math.max(1, document.pages.findIndex((page) => page.id === activePage?.id) + 1)} of {document.pages.length}</span>
         <AgentAccess {...agentAccess} />
-        <span className="tool-hint">{tool === 'typst' ? 'Drag to add a text box; click a box to edit.' : tool === 'pen' ? 'Drag to draw. Your strokes save automatically.' : tool === 'eraser' ? 'Drag over pen strokes to erase them.' : 'Click to edit. Drag corners to resize; hold Shift to keep proportions.'}</span>
+        <span className="tool-hint">{tool === 'typst' ? 'Drag to add a text box' : tool === 'pen' ? 'Drag to draw' : tool === 'eraser' ? 'Drag over strokes to erase' : 'Click to edit · Shift keeps proportions'}</span>
         <div className="zoom-control">
           <button className="fit-page" onClick={() => {
             const viewport = documentScrollRef.current

@@ -10,12 +10,12 @@ export type WebMcpTool = {
   annotations: { readOnlyHint: boolean; untrustedContentHint: boolean }
   execute: (input: unknown, options?: { signal?: AbortSignal }) => unknown
 }
-export type ModelContext = {
+type ModelContext = {
   registerTool: (tool: WebMcpTool, options?: { signal: AbortSignal }) => void | Promise<void>
   unregisterTool?: (name: string) => void
 }
 
-export function webMcpContext() {
+function webMcpContext() {
   const current = (globalThis.document as Document & { modelContext?: ModelContext }).modelContext
   if (current?.registerTool) return { context: current, legacy: false }
   const legacy = (navigator as Navigator & { modelContext?: ModelContext }).modelContext

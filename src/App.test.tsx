@@ -58,6 +58,11 @@ function insertBlankPage() {
   fireEvent.click(screen.getByRole('menuitem', { name: /Blank page/ }))
 }
 
+function boxOption(name: string) {
+  if (!screen.queryByRole('dialog', { name: 'Box options' })) fireEvent.click(screen.getByRole('button', { name: 'Box options' }))
+  return screen.getByLabelText(name)
+}
+
 describe('page controls', () => {
   it('adds pages without replacing the document and keeps the previous project', async () => {
     const { container } = render(<App />)
@@ -186,7 +191,7 @@ describe('Typst box settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add test Typst box' }))
     expect(screen.getByRole('textbox', { name: 'Text & Typst source' })).toHaveFocus()
     expect(screen.queryByRole('spinbutton', { name: 'Top inset' })).not.toBeInTheDocument()
-    fireEvent.change(screen.getByLabelText('Fill (Typst)'), { target: { value: 'none' } })
+    fireEvent.change(boxOption('Fill (Typst)'), { target: { value: 'none' } })
     await waitFor(() => expect(compileTypstSvg).toHaveBeenCalledWith('', 120, 50, '', 'none', expect.anything()))
   })
 })
@@ -200,14 +205,16 @@ describe('alignment preferences', () => {
     expect(page.dataset.grid).toBe('false')
     expect(page.dataset.snap).toBe('false')
     fireEvent.click(screen.getByRole('button', { name: 'Alignment' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /Show grid/ }))
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Show grid' })).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Show grid' }))
     expect(page.dataset.grid).toBe('true')
     expect(page.dataset.snap).toBe('false')
     fireEvent.click(screen.getByRole('button', { name: 'Alignment' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /Enable snapping/ }))
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: /Snap to objects/ }))
     expect(page.dataset.snap).toBe('true')
     fireEvent.click(screen.getByRole('button', { name: 'Alignment' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: /Hide grid/ }))
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Show grid' })).toHaveAttribute('aria-checked', 'true')
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Show grid' }))
     expect(page.dataset.grid).toBe('false')
     expect(page.dataset.snap).toBe('true')
     expect(JSON.parse(localStorage.getItem('typstability-alignment') ?? '{}')).toEqual({ showGrid: false, snapEnabled: true })
@@ -228,7 +235,7 @@ describe('keyboard nudging', () => {
     fireEvent.click(screen.getByTitle('Undo'))
     expect(position()).toMatchObject({ x: 11, y: 10 })
     fireEvent.keyDown(screen.getByRole('textbox', { name: 'Project name' }), { key: 'ArrowLeft' })
-    fireEvent.keyDown(screen.getByLabelText('Fill (Typst)'), { key: 'ArrowDown' })
+    fireEvent.keyDown(boxOption('Fill (Typst)'), { key: 'ArrowDown' })
     fireEvent.keyDown(window, { key: 'ArrowRight', ctrlKey: true })
     expect(position()).toMatchObject({ x: 11, y: 10 })
   })
@@ -250,6 +257,7 @@ describe('document styles', () => {
     render(<App />)
     await createBlankProject()
     fireEvent.click(screen.getByRole('button', { name: 'Add test Typst box' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Box options' }))
     fireEvent.click(screen.getByRole('button', { name: 'Edit document styles' }))
     const fontSize = screen.getByRole('spinbutton', { name: /Font size for all text boxes/ })
     fireEvent.change(fontSize, { target: { value: '10' } })

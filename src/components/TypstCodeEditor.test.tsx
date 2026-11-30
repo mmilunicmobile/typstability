@@ -21,7 +21,7 @@ afterEach(() => { cleanup(); localStorage.clear(); vi.resetAllMocks() })
 
 function mount(value = '', sessions: EditorSessions = new Map(), documentKey = 'box-a') {
   const onChange = vi.fn()
-  const props = { value, sessions, documentKey, onChange, label: 'Typst source', placeholder: 'Write Typst' }
+  const props = { value, sessions, documentKey, onChange, label: 'Typst source', title: 'Text box', placeholder: 'Write Typst' }
   const result = render(<TypstCodeEditor {...props} />)
   const view = EditorView.findFromDOM(result.container.querySelector('.cm-editor')!)!
   return { ...result, view, onChange, props }
@@ -41,7 +41,7 @@ describe('Typst code editor', () => {
     const start = positionAt(wrapped.text, wrapped.source.from + 1)
     const end = positionAt(wrapped.text, wrapped.source.to)
     const error = `incremental compile: /preview.typ:${start.line + 1}:${start.character + 1}-${end.line + 1}:${end.character + 1}: error: unknown variable: unknown`
-    const props = { value, sessions: new Map(), documentKey: 'diagnostics', onChange: vi.fn(), label: 'Source', placeholder: '', error, languageContext: { prelude } }
+    const props = { value, sessions: new Map(), documentKey: 'diagnostics', onChange: vi.fn(), label: 'Source', title: 'Text box', placeholder: '', error, languageContext: { prelude } }
     const result = render(<TypstCodeEditor {...props} />)
     const view = EditorView.findFromDOM(result.container.querySelector('.cm-editor')!)!
     const ranges: number[][] = []
@@ -56,7 +56,7 @@ describe('Typst code editor', () => {
     const value = '#let color = unknown'
     const wrapped = wrapSource('', value, 240, 120)
     const position = positionAt(wrapped, wrapped.indexOf('unknown'))
-    const props = { value, sessions: new Map(), documentKey: 'prelude', onChange: vi.fn(), label: 'Shared styles', placeholder: '', languageContext: { section: 'prelude' as const }, error: `/preview.typ:${position.line + 1}:${position.character + 1}: error: unknown variable` }
+    const props = { value, sessions: new Map(), documentKey: 'prelude', onChange: vi.fn(), label: 'Shared styles', title: 'Document styles', placeholder: '', languageContext: { section: 'prelude' as const }, error: `/preview.typ:${position.line + 1}:${position.character + 1}: error: unknown variable` }
     const result = render(<TypstCodeEditor {...props} />)
     const view = EditorView.findFromDOM(result.container.querySelector('.cm-editor')!)!
     const ranges: number[][] = []
@@ -76,11 +76,12 @@ describe('Typst code editor', () => {
   })
 
   it('follows site appearance by default and retains an explicit theme, cursor and undo history', () => {
-    const props = { value: 'Hello', sessions: new Map(), documentKey: 'theme-test', onChange: vi.fn(), label: 'Typst source', placeholder: 'Write Typst' }
+    const props = { value: 'Hello', sessions: new Map(), documentKey: 'theme-test', onChange: vi.fn(), label: 'Typst source', title: 'Text box', placeholder: 'Write Typst' }
     const tree = <ThemeProvider><ThemeToggle /><TypstCodeEditor {...props} /></ThemeProvider>
     const first = render(tree)
     const view = EditorView.findFromDOM(first.container.querySelector('.cm-editor')!)!
     const initiallyDark = view.state.facet(EditorView.darkTheme)
+    fireEvent.click(screen.getByRole('button', { name: 'Editor settings' }))
     expect(screen.getByRole('combobox', { name: 'Editor theme' })).toHaveValue('auto')
     fireEvent.click(screen.getByRole('button', { name: /Switch to .* mode/ }))
     expect(view.state.facet(EditorView.darkTheme)).toBe(!initiallyDark)
@@ -99,13 +100,15 @@ describe('Typst code editor', () => {
     expect(localStorage.getItem(EDITOR_THEME_KEY)).toBe('monokai-dark')
     first.unmount()
     render(tree)
+    fireEvent.click(screen.getByRole('button', { name: 'Editor settings' }))
     expect(screen.getByRole('combobox', { name: 'Editor theme' })).toHaveValue('monokai-dark')
   })
 
   it('falls back to GitHub following the site for an unknown saved theme', () => {
     localStorage.setItem(EDITOR_THEME_KEY, 'retired-theme')
-    const props = { value: '', sessions: new Map(), documentKey: 'fallback', onChange: vi.fn(), label: 'Source', placeholder: '' }
+    const props = { value: '', sessions: new Map(), documentKey: 'fallback', onChange: vi.fn(), label: 'Source', title: 'Text box', placeholder: '' }
     render(<ThemeProvider><TypstCodeEditor {...props} /></ThemeProvider>)
+    fireEvent.click(screen.getByRole('button', { name: 'Editor settings' }))
     expect(screen.getByRole('combobox', { name: 'Editor theme' })).toHaveValue('auto')
   })
 

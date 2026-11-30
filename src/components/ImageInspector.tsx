@@ -34,11 +34,14 @@ export function ImageInspector({ element, onChange, onDelete, onClose }: Props) 
   return (
     <InspectorPanel label="Image editor">
       <div className="inspector-header">
-        <div><strong><Crop size={14} /> Image crop</strong><span>Keep the part of the image you need.</span></div>
-        <button className="icon-button" onClick={onClose} aria-label="Close image editor"><X size={16} /></button>
+        <strong><Crop size={14} /> Crop image</strong>
+        <span className="source-actions">
+          <button className="icon-button" onClick={onDelete} aria-label="Delete image" title="Delete image"><Trash2 size={15} /></button>
+          <button className="icon-button" onClick={onClose} aria-label="Close image editor" title="Close"><X size={16} /></button>
+        </span>
       </div>
       <div className="image-crop-editor">
-        <p id="image-crop-instructions">Drag over the original image to select a crop, or adjust the edges below. Apply to update the page.</p>
+        <p id="image-crop-instructions">Drag on the image or set the edges, then apply.</p>
         <div className="image-crop-preview" aria-label="Crop selection preview" aria-describedby="image-crop-instructions"
           style={{ maxWidth: previewRatio ? 320 * previewRatio : undefined }}
           onPointerDown={(event) => {
@@ -74,13 +77,9 @@ export function ImageInspector({ element, onChange, onDelete, onClose }: Props) 
         <div className="image-crop-actions">
           <button className="primary-button" disabled={!changed} onClick={() => onChange(cropImage(element, draft))}>Apply crop</button>
           <button className="secondary-button" disabled={!changed} onClick={() => setDraft(applied)}>Cancel</button>
+          <button className="secondary-button" disabled={!element.crop} onClick={() => onChange(cropImage(element, FULL_IMAGE_CROP))}
+            title="Restore the original image"><RotateCcw size={14} /> Reset crop</button>
         </div>
-        <button className="secondary-button" disabled={!element.crop} onClick={() => onChange(cropImage(element, FULL_IMAGE_CROP))}><RotateCcw size={14} /> Reset crop</button>
-        <p className="image-crop-note">The original image is saved. Reset crop restores it at any time.</p>
-      </div>
-      <div className="source-footer">
-        <span className="source-status">{Math.round(element.width)} × {Math.round(element.height)} pt</span>
-        <button className="icon-button delete-source" onClick={onDelete} aria-label="Delete image"><Trash2 size={15} /></button>
       </div>
     </InspectorPanel>
   )
